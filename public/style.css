@@ -116,6 +116,14 @@ body[data-view="watch"] #watch { display: grid; }
 .results { margin-top: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 6px; max-height: 360px; overflow: auto; }
 .results[hidden] { display: none; }
 .results .msg { padding: 10px; color: var(--mute); }
+.res-head { position: sticky; top: -6px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -6px -6px 4px; padding: 6px 6px 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.res-head b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-head .cnt { font-size: 12px; color: var(--mute); flex: none; }
+.res-fold { margin-left: auto; height: 30px; padding: 0 8px 0 10px; font-size: 12px; background: transparent; color: var(--brand-ink); border: 1px solid var(--line); border-radius: 6px; flex: none; }
+.res-fold:hover { background: var(--panel-2); color: var(--ink); }
+.res-fold svg, .unfold svg { width: 14px; height: 14px; }
+.unfold { margin-left: 14px; gap: 4px; }
+.unfold[hidden] { display: none; }
 .hit { width: 100%; height: auto; padding: 8px 10px; justify-content: flex-start; gap: 12px; background: transparent; text-align: left; }
 .hit:hover, .hit:focus-visible { background: var(--panel-2); }
 .hit img, .hit .ph { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: var(--panel-2); flex: none; }
@@ -360,7 +368,7 @@ body.chat-off #chat { border-left: 0; }
 .fav-foot .ghost { height: 32px; padding: 0 10px; font-size: 13px; color: var(--brand-ink); }
 #favLiveOn[hidden] { display: none; }
 
-/* 로딩 화면: "나만의 멀티뷰"가 흐려졌다 진해지기를 반복하다가 홈으로 */
+/* 로딩 화면: "티뷰의"가 흐려졌다 진해지기를 반복하다가 홈으로 */
 #splash {
   position: fixed; inset: 0; z-index: 100;
   display: grid; place-items: center;

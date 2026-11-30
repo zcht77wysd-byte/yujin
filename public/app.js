@@ -274,17 +274,11 @@
     resolvePending();
   });
 
-  function goBack() {
-    if (idx > 0) history.back();
-    else if (S.view === 'watch') commit((s) => { s.view = 'home'; });
-  }
-
   /* ---------- 그리기 ---------- */
 
   function render() {
     document.body.dataset.view = S.view;
     document.body.classList.toggle('chat-off', !S.chat);
-    $('#backBtn').disabled = idx === 0 && S.view === 'home';
     syncFavNames();
     renderHome();
     renderWatch();
@@ -376,7 +370,6 @@
 
   $('#startBtn').addEventListener('click', () => commit((s) => { s.view = 'watch'; }));
   $('#homeBtn').addEventListener('click', () => { closePop(); closeFav(); commit((s) => { s.view = 'home'; }); });
-  $('#backBtn').addEventListener('click', goBack);
 
   // 치지직·SOOP 방송 중인지 확인(1분 안에 본 건 다시 묻지 않음). 홈 카드와 즐겨찾기 목록이 같이 씀.
   const checking = new Set();
@@ -1045,6 +1038,57 @@
     const form = $('form', box);
     const input = $('input', form);
     const results = $('.results', box);
+    const pop = $('.popular', box);
+
+    // 검색 결과 접기·펼치기. 접으면 '인기 채널 보기' 옆에 다시 펼치는 버튼이 생겨요.
+    const unfold = document.createElement('button');
+    unfold.type = 'button';
+    unfold.className = 'popular unfold';
+    unfold.hidden = true;
+    unfold.setAttribute('aria-expanded', 'false');
+    (pop || form).after(unfold);
+    let resTitle = '';
+    let resCount = 0;
+
+    function frame(title) {
+      resTitle = title;
+      resCount = 0;
+      results.hidden = false;
+      unfold.hidden = true;
+      results.innerHTML = '<div class="res-head"><b></b><span class="cnt"></span><button type="button" class="res-fold" aria-expanded="true"><span>목록 접기</span></button></div><div class="res-body"></div>';
+      $('.res-head b', results).textContent = title;
+      $('.res-fold', results).insertAdjacentHTML('beforeend', ICON.up);
+      return $('.res-body', results);
+    }
+    function msg(body, text) {
+      body.innerHTML = '<div class="msg"></div>';
+      $('.msg', body).textContent = text;
+    }
+    function fold() {
+      if (results.hidden || !results.childElementCount) return;
+      results.hidden = true;
+      unfold.hidden = false;
+      unfold.textContent = `${resTitle}${resCount ? ` ${resCount}개` : ''} 펼치기`;
+      unfold.insertAdjacentHTML('beforeend', ICON.down);
+    }
+    function unfoldList() {
+      results.hidden = false;
+      unfold.hidden = true;
+      const first = $('.hit', results);
+      if (first) first.focus();
+    }
+    function clearResults() {
+      results.hidden = true;
+      unfold.hidden = true;
+      results.replaceChildren();
+    }
+    results.addEventListener('click', (e) => {
+      if (e.target instanceof Element && e.target.closest('.res-fold')) { fold(); unfold.focus(); }
+    });
+    unfold.addEventListener('click', unfoldList);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !results.hidden && results.childElementCount) fold();
+    });
 
     function addItems(items) {
       const keys = items.map(keyOf);
@@ -1062,28 +1106,31 @@
     async function search(q, plat) {
       const p = plat || prefs.plat;
       const label = p === 'soop' ? '아프리카(SOOP)' : '치지직';
-      results.hidden = false;
-      results.innerHTML = '<div class="msg"></div>';
-      $('.msg', results).textContent = `${label}에서 찾는 중…`;
+      const body = frame(`${label} '${q}' 검색 결과`);
+      msg(body, `${label}에서 찾는 중…`);
       const r = await api(`/api/${p === 'soop' ? 'soop' : 'chzzk'}-search?q=${encodeURIComponent(q)}`);
-      if (r.noBackend) { results.innerHTML = '<div class="msg">이름 검색은 서버가 있어야 돼요. 방송 주소를 붙여넣어 주세요.</div>'; return; }
-      if (!r.ok) { results.innerHTML = '<div class="msg"></div>'; $('.msg', results).textContent = `${label} 검색이 잠시 안 돼요. 방송 주소를 붙여넣어 주세요.`; return; }
+      if (!body.isConnected) return;
+      if (r.noBackend) return msg(body, '이름 검색은 서버가 있어야 돼요. 방송 주소를 붙여넣어 주세요.');
+      if (!r.ok) return msg(body, `${label} 검색이 잠시 안 돼요. 방송 주소를 붙여넣어 주세요.`);
       const list = ((r.data && r.data.channels) || []).map((ch) => ({ ...ch, type: p }));
-      showHits(list, `${label}에서 찾은 채널이 없어요.`);
+      showHits(body, list, `${label}에서 찾은 채널이 없어요.`);
     }
 
     // 지금 방송 중인 인기 치지직 채널
     async function popular() {
-      results.hidden = false;
-      results.innerHTML = '<div class="msg">지금 방송 중인 채널을 불러오는 중…</div>';
+      const body = frame('지금 방송 중인 인기 치지직 채널');
+      msg(body, '지금 방송 중인 채널을 불러오는 중…');
       const r = await api('/api/chzzk-lives');
-      if (r.noBackend) { results.innerHTML = '<div class="msg">인기 방송 목록은 서버가 있어야 돼요.</div>'; return; }
-      showHits((r.ok && r.data && r.data.channels) || [], '지금 불러올 수 있는 방송이 없어요.');
+      if (!body.isConnected) return;
+      if (r.noBackend) return msg(body, '인기 방송 목록은 서버가 있어야 돼요.');
+      showHits(body, (r.ok && r.data && r.data.channels) || [], '지금 불러올 수 있는 방송이 없어요.');
     }
 
-    function showHits(list, emptyMsg) {
-      if (!list.length) { results.innerHTML = '<div class="msg"></div>'; $('.msg', results).textContent = emptyMsg; return; }
-      results.replaceChildren(...list.slice(0, 12).map((ch) => {
+    function showHits(body, list, emptyMsg) {
+      if (!list.length) return msg(body, emptyMsg);
+      resCount = Math.min(list.length, 12);
+      $('.res-head .cnt', results).textContent = `${resCount}개`;
+      body.replaceChildren(...list.slice(0, 12).map((ch) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'hit';
@@ -1103,7 +1150,7 @@
         if (ch.live) { const lb = document.createElement('span'); lb.className = 'livebadge'; lb.textContent = '방송 중'; b.append(lb); }
         b.addEventListener('click', () => {
           addItems([{ type: ch.type === 'soop' ? 'soop' : 'chzzk', id: ch.id, name: ch.name }]);
-          results.hidden = true;
+          clearResults();
           input.value = '';
           toast(`${ch.name} 추가했어요`);
         });
@@ -1115,7 +1162,7 @@
       e.preventDefault();
       const text = input.value.trim();
       if (!text) return;
-      results.hidden = true;
+      clearResults();
       // 주소 모양이 아니면 고른 플랫폼(치지직/아프리카)에서 채널 이름으로 검색
       if (!/[./:@]/.test(text) && !parseStream(text)) { search(text); return; }
       const items = [];
@@ -1134,7 +1181,6 @@
       if (bad.length) toast(`알아보지 못한 주소: ${bad[0]}${bad.length > 1 ? ` 외 ${bad.length - 1}개` : ''}`);
     });
 
-    const pop = $('.popular', box);
     if (pop) pop.addEventListener('click', popular);
 
     // 치지직 / 아프리카 고르기 (두 추가 칸이 같은 선택을 씀)
@@ -1149,7 +1195,7 @@
       });
     }
 
-    return { input, results };
+    return { input, results, clear: clearResults };
   }
 
   function syncPlats() {
@@ -1167,7 +1213,7 @@
     pop.style.left = Math.max(12, Math.min(window.innerWidth - pop.offsetWidth - 12, r.right - 520)) + 'px';
     pop.hidden = false;
     $('#addBtn').setAttribute('aria-expanded', 'true');
-    popAdd.results.hidden = true;
+    popAdd.clear();
     popAdd.input.focus();
   }
   function closePop() {
@@ -1955,7 +2001,7 @@
     hideSplash();
   }
 
-  // 로딩 화면: 홈으로 열 때는 "나만의 멀티뷰"가 흐려졌다 진해지기를 한 번 반 하고(약 2.7초) 사라짐.
+  // 로딩 화면: 홈으로 열 때는 "티뷰의"가 흐려졌다 진해지기를 한 번 반 하고(약 2.7초) 사라짐.
   // 새로고침해서 바로 시청 화면으로 열 때는 방송을 기다리게 하지 않도록 바로 사라짐.
   function hideSplash() {
     const sp = $('#splash');
