@@ -28,13 +28,7 @@ export default {
       if ((m = p.match(/^\/api\/chzzk\/([0-9a-f]{32})\/chat-token$/))) return json(await chzzkChatToken(m[1]));
       if (p === '/api/chzzk-search') return json(await chzzkSearch(url.searchParams.get('q')), 200, 60);
       if (p === '/api/chzzk-lives') return json(await chzzkLives(), 200, 60);
-      if (p === '/api/chzzk-chat') return chzzkChatRelay(req, url);
-      if (p === '/api/_ws-echo') {
-        const pair = new WebSocketPair();
-        pair[1].accept();
-        pair[1].addEventListener('message', (e) => pair[1].send('echo:' + e.data));
-        return new Response(null, { status: 101, webSocket: pair[0] });
-      }
+      if (p === '/api/chzzk-chat-sse') return chzzkChatSSE(url);
       if ((m = p.match(/^\/api\/soop\/([A-Za-z0-9_]{2,40})$/))) return json(await soopLive(m[1].toLowerCase()), 200, 30);
       if (p === '/api/youtube/resolve') return json(await ytResolve(url.searchParams), 200, 60);
       return json({ error: 'not_found' }, 404);
@@ -150,33 +144,66 @@ export async function chzzkLives() {
   return { channels };
 }
 
-// 브라우저가 치지직 채팅 서버에 직접 붙지 못할 때만 쓰는 중계. 메시지를 그대로 양쪽에 넘깁니다.
-async function chzzkChatRelay(req, url) {
-  if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return json({ error: 'websocket_only' }, 426);
-  const cid = url.searchParams.get('cid') || '';
-  if (!RE.chatCid.test(cid)) return json({ error: 'bad_request' }, 400);
-  const n = (Math.abs([...cid].reduce((a, c) => a + c.charCodeAt(0), 0)) % 9) + 1;
-  const up = await fetch(`https://kr-ss${n}.chat.naver.com/chat`, {
-    headers: { Upgrade: 'websocket', 'User-Agent': UA, Origin: 'https://chzzk.naver.com' },
-  });
-  const upstream = up.webSocket;
-  if (!upstream) return json({ error: 'upstream' }, 502);
-  upstream.accept();
-  const pair = new WebSocketPair();
-  const client = pair[0];
-  const server = pair[1];
-  server.accept();
-  const closeAll = () => {
-    try { server.close(); } catch (e) { /* 이미 닫힘 */ }
-    try { upstream.close(); } catch (e) { /* 이미 닫힘 */ }
+// 브라우저가 치지직 채팅 서버에 바로 붙지 못할 때(웹소켓이 막힌 네트워크 등) 쓰는 길.
+// 서버가 채팅 서버에 붙어서 받은 메시지를 일반 HTTP 스트림(SSE)으로 흘려보냅니다.
+function chzzkChatSSE(url) {
+  const id = url.searchParams.get('id') || '';
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+  const enc = new TextEncoder();
+  let open = true;
+  let ws = null;
+  let ping = null;
+  let keepAlive = null;
+  const cleanup = () => {
+    if (!open) return;
+    open = false;
+    clearInterval(ping);
+    clearInterval(keepAlive);
+    try { if (ws) ws.close(); } catch (e) { /* 이미 닫힘 */ }
+    writer.close().catch(() => {});
   };
-  server.addEventListener('message', (e) => { try { upstream.send(e.data); } catch (err) { closeAll(); } });
-  upstream.addEventListener('message', (e) => { try { server.send(e.data); } catch (err) { closeAll(); } });
-  server.addEventListener('close', closeAll);
-  upstream.addEventListener('close', closeAll);
-  server.addEventListener('error', closeAll);
-  upstream.addEventListener('error', closeAll);
-  return new Response(null, { status: 101, webSocket: client });
+  const write = (text) => {
+    if (!open) return;
+    writer.write(enc.encode(text)).catch(cleanup); // 시청자가 창을 닫으면 여기서 정리
+  };
+  const fail = (error) => { write(`event: fail\ndata: ${JSON.stringify({ error })}\n\n`); cleanup(); };
+
+  (async () => {
+    write('retry: 3000\n\n');
+    if (!RE.chzzk.test(id)) return fail('bad_request');
+    let tk;
+    try { tk = await chzzkChatToken(id); } catch (e) { return fail('upstream'); }
+    if (!tk.accessToken) return fail(tk.error || 'no_token');
+    const cid = tk.chatChannelId;
+    const n = (Math.abs([...cid].reduce((a, c) => a + c.charCodeAt(0), 0)) % 9) + 1;
+    let up;
+    try {
+      up = await fetch(`https://kr-ss${n}.chat.naver.com/chat`, { headers: { Upgrade: 'websocket', 'User-Agent': UA, Origin: 'https://chzzk.naver.com' } });
+    } catch (e) { return fail('upstream'); }
+    ws = up.webSocket;
+    if (!ws) return fail('upstream');
+    ws.accept();
+    ws.addEventListener('message', (e) => {
+      const d = typeof e.data === 'string' ? e.data : '';
+      if (/"cmd":0[,}]/.test(d)) { try { ws.send('{"ver":"2","cmd":10000}'); } catch (err) { cleanup(); } return; }
+      if (d.includes('"cmd":10100')) {
+        let sid = null;
+        try { sid = JSON.parse(d).bdy.sid; } catch (err) { sid = null; }
+        try { ws.send(JSON.stringify({ ver: '2', cmd: 5101, svcid: 'game', cid, sid, tid: 2, bdy: { recentMessageCount: 50 } })); } catch (err) { cleanup(); }
+      }
+      if (/"cmd":(10100|15101|93101|93102)\b/.test(d)) write(`data: ${d.replace(/[\r\n]+/g, ' ')}\n\n`);
+    });
+    ws.addEventListener('close', cleanup);
+    ws.addEventListener('error', cleanup);
+    ws.send(JSON.stringify({ ver: '2', cmd: 100, svcid: 'game', cid, tid: 1, bdy: { uid: null, devType: 2001, accTkn: tk.accessToken, auth: 'READ' } }));
+    ping = setInterval(() => { try { ws.send('{"ver":"2","cmd":0}'); } catch (err) { cleanup(); } }, 20000);
+    keepAlive = setInterval(() => write(': ka\n\n'), 15000);
+  })();
+
+  return new Response(readable, {
+    headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' },
+  });
 }
 
 /* ---------- SOOP (방송 중인지와 이름만) ---------- */

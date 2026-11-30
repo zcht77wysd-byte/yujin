@@ -49,7 +49,7 @@ npm run deploy
 
 | | 영상 | 이 사이트의 볼륨·음소거 | 채팅 창 |
 | --- | --- | --- | --- |
-| 치지직 | 서버가 받은 재생 주소로 직접 재생 | 됨 | 됨 (채팅 서버에 직접 연결) |
+| 치지직 | 서버가 받은 재생 주소로 직접 재생 | 됨 | 됨 (채팅 서버에 바로 연결, 막히면 서버를 거쳐서) |
 | 유튜브 | 공식 퍼가기 | 됨 | 됨 (영상 주소는 서버 없이, 채널·@핸들은 서버 필요) |
 | SOOP | 공식 퍼가기 | **안 됨** → SOOP 플레이어 안의 볼륨 버튼 | **안 됨** → SOOP 플레이어 안의 채팅 버튼 |
 | 트위치 | 공식 퍼가기 | 플레이어 안에서 | 됨 |
@@ -72,7 +72,7 @@ public/app.js       상태, 뒤로가기 기록, 타일 배치, 볼륨, 흑백
 public/chat.js      채팅 창 (치지직 채팅 연결, 유튜브·트위치 채팅)
 public/parse.js     방송 주소 해석
 public/vendor/      hls.js 1.7.4 (치지직 재생용)
-src/worker.js       서버: /api/chzzk, /api/chzzk-search, /api/chzzk-chat, /api/soop, /api/youtube/resolve
+src/worker.js       서버: /api/chzzk, /api/chzzk-search, /api/chzzk-lives, /api/chzzk-chat-sse, /api/soop, /api/youtube/resolve
 test/               npm test 로 도는 테스트
 ```
 

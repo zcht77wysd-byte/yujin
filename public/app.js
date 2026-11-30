@@ -51,9 +51,9 @@
   function loadPrefs() {
     try {
       const p = JSON.parse(localStorage.getItem(PREFS) || '{}');
-      return { vol: p.vol || {}, found: p.found || {}, proxy: !!p.proxy };
+      return { vol: p.vol || {}, found: p.found || {}, sse: !!p.sse };
     } catch (e) {
-      return { vol: {}, found: {}, proxy: false };
+      return { vol: {}, found: {}, sse: false };
     }
   }
   function savePrefs() {
@@ -511,8 +511,8 @@
     api,
     sourceUrl,
     parents,
-    preferProxy: () => prefs.proxy,
-    rememberProxy: () => { prefs.proxy = true; savePrefs(); },
+    preferSSE: () => prefs.sse,
+    rememberSSE: () => { prefs.sse = true; savePrefs(); },
   });
 
   function renderWatch() {

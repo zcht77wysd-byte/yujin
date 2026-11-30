@@ -118,16 +118,21 @@
 
     async function chzzk(job, ch) {
       loading(job, '채팅에 연결하는 중…');
-      const r = await deps.api(`/api/chzzk/${ch.id}/chat-token`);
-      if (!isCurrent(job)) return;
-      if (r.noBackend) return note(job, '치지직 채팅은 서버가 필요해요', 'README의 방법대로 서버와 함께 열어 주세요.', ch);
-      const d = r.data || {};
-      if (d.error === 'adult') return note(job, '연령 제한 방송이라 채팅을 볼 수 없어요', '로그인이 필요한 방송이에요.', ch);
-      if (d.error === 'no_chat') return note(job, '채팅방을 찾지 못했어요', '방송을 한 적이 없거나 채팅이 꺼져 있을 수 있어요.', ch, true);
-      if (!r.ok || !d.chatChannelId || !d.accessToken) return note(job, '채팅에 연결하지 못했어요', '잠시 뒤 다시 시도해 주세요.', ch, true);
-
-      const cid = d.chatChannelId;
-      const token = d.accessToken;
+      // 웹소켓이 막힌 환경이었으면 처음부터 서버 스트림(SSE)으로
+      let useSSE = !!(deps.preferSSE && deps.preferSSE());
+      let cid = null;
+      let token = null;
+      if (!useSSE) {
+        const r = await deps.api(`/api/chzzk/${ch.id}/chat-token`);
+        if (!isCurrent(job)) return;
+        if (r.noBackend) return note(job, '치지직 채팅은 서버가 필요해요', 'README의 방법대로 서버와 함께 열어 주세요.', ch);
+        const d = r.data || {};
+        const why = failText(d.error);
+        if (why) return note(job, why[0], why[1], ch, why[2]);
+        if (!r.ok || !d.chatChannelId || !d.accessToken) return note(job, '채팅에 연결하지 못했어요', '잠시 뒤 다시 시도해 주세요.', ch, true);
+        cid = d.chatChannelId;
+        token = d.accessToken;
+      }
 
       const list = document.createElement('div');
       list.className = 'chat-list';
@@ -147,15 +152,15 @@
         if (stick) jump.hidden = true;
       });
 
-      const n = (Math.abs([...cid].reduce((a, c) => a + c.charCodeAt(0), 0)) % 9) + 1;
-      const direct = `wss://kr-ss${n}.chat.naver.com/chat`;
-      const proxy = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/chzzk-chat?cid=${encodeURIComponent(cid)}`;
       let ws = null;
+      let es = null;
       let ping = null;
       let stopped = false;
       let connected = false;
+      let everConnected = false;
       let connectTimer = null;
-      let viaProxy = deps.preferProxy && deps.preferProxy();
+      const seen = new Set(); // 다시 연결되면 최근 채팅이 또 오므로 같은 메시지는 건너뜀
+      const seenOrder = [];
 
       const send = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
@@ -179,10 +184,18 @@
         const prof = parse(raw.profile) || {};
         const ex = parse(raw.extras) || {};
         if (type === 30) return; // 시스템 메시지
+        const uid = String(prof.userIdHash || raw.uid || raw.userId || '');
+        const time = raw.msgTime || raw.messageTime;
+        if (time) {
+          const k = time + '|' + uid + '|' + text.slice(0, 30);
+          if (seen.has(k)) return;
+          seen.add(k);
+          seenOrder.push(k);
+          if (seenOrder.length > 600) seen.delete(seenOrder.shift());
+        }
         const isDon = type === 10;
         const nick = isDon && ex.isAnonymous ? '익명' : String(prof.nickname || '알 수 없음');
-        const uid = String(prof.userIdHash || raw.uid || raw.userId || nick);
-        const color = NICK_COLORS[[...uid].reduce((a, c) => a + c.charCodeAt(0), 0) % NICK_COLORS.length];
+        const color = NICK_COLORS[[...(uid || nick)].reduce((a, c) => a + c.charCodeAt(0), 0) % NICK_COLORS.length];
 
         line(isDon ? 'don' : (hidden ? 'hidden' : ''), (el) => {
           if (isDon && ex.payAmount) {
@@ -211,13 +224,13 @@
         const m = parse(data);
         if (!m) return;
         switch (m.cmd) {
-          case 0: send({ ver: '2', cmd: 10000 }); break; // 서버 ping → pong
+          case 0: send({ ver: '2', cmd: 10000 }); break; // 서버 ping → pong (SSE일 땐 서버가 대신 함)
           case 10100: { // 연결됨 → 최근 채팅 요청
             connected = true;
             clearTimeout(connectTimer);
-            const sid = m.bdy && m.bdy.sid;
-            send({ ver: '2', cmd: 5101, svcid: 'game', cid, sid, tid: 2, bdy: { recentMessageCount: 50 } });
-            sys('채팅에 연결됐어요');
+            if (ws) send({ ver: '2', cmd: 5101, svcid: 'game', cid, sid: m.bdy && m.bdy.sid, tid: 2, bdy: { recentMessageCount: 50 } });
+            if (!everConnected) sys('채팅에 연결됐어요');
+            everConnected = true;
             retries.set(ch.id, 0);
             break;
           }
@@ -228,39 +241,65 @@
         }
       }
 
-      function open() {
+      // 1) 브라우저에서 치지직 채팅 서버로 바로
+      function openDirect() {
         connected = false;
         let done = false;
-        const sock = (() => { try { return new WebSocket(viaProxy ? proxy : direct); } catch (e) { return null; } })();
+        const n = (Math.abs([...cid].reduce((a, c) => a + c.charCodeAt(0), 0)) % 9) + 1;
+        const sock = (() => { try { return new WebSocket(`wss://kr-ss${n}.chat.naver.com/chat`); } catch (e) { return null; } })();
         ws = sock;
-        if (!sock) return fail(false);
-        const end = () => { if (!done) { done = true; clearTimeout(connectTimer); fail(connected); } };
+        const end = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(connectTimer);
+          clearInterval(ping);
+          if (stopped || !isCurrent(job)) return;
+          if (!connected) { // 처음부터 안 붙으면 서버 스트림으로
+            ws = null;
+            if (deps.rememberSSE) deps.rememberSSE();
+            openSSE();
+            return;
+          }
+          reconnect();
+        };
+        if (!sock) { end(); return; }
         sock.addEventListener('open', () => {
           send({ ver: '2', cmd: 100, svcid: 'game', cid, tid: 1, bdy: { uid: null, devType: 2001, accTkn: token, auth: 'READ' } });
           ping = setInterval(() => send({ ver: '2', cmd: 0 }), 20000);
         });
         sock.addEventListener('message', (e) => onMessage(e.data));
         sock.addEventListener('close', end);
-        // 연결 확인(10100)이 8초 안에 안 오면 실패로 보고 다른 길로
+        // 연결 확인(10100)이 8초 안에 안 오면 다른 길로
         connectTimer = setTimeout(() => { if (!connected) { try { sock.close(); } catch (e) { /* 무시 */ } end(); } }, 8000);
       }
 
-      function fail(wasConnected) {
-        clearInterval(ping);
-        if (stopped || !isCurrent(job)) return;
-        // 브라우저에서 바로 붙는 길이 막히거나 받아 주지 않으면 우리 서버를 거쳐서 다시 연결
-        if (!wasConnected && !viaProxy) {
-          viaProxy = true;
-          if (deps.rememberProxy) deps.rememberProxy();
-          open();
-          return;
+      // 2) 우리 서버가 대신 받아서 일반 HTTP 스트림으로 (끊기면 브라우저가 알아서 다시 연결)
+      function openSSE() {
+        connected = false;
+        try {
+          es = new EventSource(`/api/chzzk-chat-sse?id=${encodeURIComponent(ch.id)}`);
+        } catch (e) {
+          es = null;
         }
+        if (!es) { note(job, '채팅에 연결하지 못했어요', '이 브라우저에서는 채팅을 받을 수 없어요.', ch); return; }
+        es.addEventListener('message', (e) => onMessage(e.data));
+        es.addEventListener('fail', (e) => {
+          es.close();
+          const d = parse(e.data) || {};
+          const why = failText(d.error) || ['채팅에 연결하지 못했어요', '잠시 뒤 다시 연결해 주세요.', true];
+          note(job, why[0], why[1], ch, why[2]);
+        });
+        connectTimer = setTimeout(() => {
+          if (connected || stopped || !isCurrent(job)) return;
+          es.close();
+          note(job, '채팅에 연결하지 못했어요', '잠시 뒤 다시 연결해 주세요.', ch, true);
+        }, 20000);
+      }
+
+      function reconnect() {
         const tries = (retries.get(ch.id) || 0) + 1;
         retries.set(ch.id, tries);
-        if (tries > 5) {
-          note(job, '채팅 연결이 끊겼어요', '네트워크를 확인하고 다시 연결해 주세요.', ch, true);
-          return;
-        }
+        if (tries > 5) { note(job, '채팅 연결이 끊겼어요', '네트워크를 확인하고 다시 연결해 주세요.', ch, true); return; }
         sys('연결이 끊겨서 다시 연결하는 중…');
         // 토큰이 만료됐을 수 있으니 처음부터 다시
         setTimeout(() => { if (isCurrent(job)) { cur = null; show(ch, true); } }, Math.min(15000, 1500 * tries));
@@ -271,12 +310,21 @@
         clearInterval(ping);
         clearTimeout(connectTimer);
         if (ws) { try { ws.close(); } catch (e) { /* 무시 */ } }
+        if (es) es.close();
       };
-      open();
+      if (useSSE) openSSE(); else openDirect();
     }
 
     return { show, stop: clear };
   };
+
+  // 서버가 알려 준 실패 이유 → [제목, 설명, 다시 연결 버튼]
+  function failText(code) {
+    if (code === 'adult') return ['연령 제한 방송이라 채팅을 볼 수 없어요', '로그인이 필요한 방송이에요.', false];
+    if (code === 'no_chat') return ['채팅방을 찾지 못했어요', '방송을 한 적이 없거나 채팅이 꺼져 있을 수 있어요.', true];
+    if (code) return ['채팅에 연결하지 못했어요', '잠시 뒤 다시 시도해 주세요.', true];
+    return null;
+  }
 
   function parse(x) {
     if (x == null) return null;
