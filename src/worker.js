@@ -341,6 +341,7 @@ export async function soopVods(id) {
       thumb: httpsUrl(u.thumb || v.thumb || ''),
       duration: Number.isFinite(dur) && dur > 0 ? Math.round(dur / 1000) : null,
       date: v.reg_date ? String(v.reg_date) : null,
+      auth: v.auth_no != null ? Number(v.auth_no) : null,
       adult: Number(u.grade) >= 19 || v.grade === 19 || false,
     });
   }
