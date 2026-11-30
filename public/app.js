@@ -51,9 +51,9 @@
   function loadPrefs() {
     try {
       const p = JSON.parse(localStorage.getItem(PREFS) || '{}');
-      return { vol: p.vol || {}, found: p.found || {}, sse: !!p.sse };
+      return { vol: p.vol || {}, found: p.found || {}, sse: !!p.sse, plat: p.plat === 'soop' ? 'soop' : 'chzzk' };
     } catch (e) {
-      return { vol: {}, found: {}, sse: false };
+      return { vol: {}, found: {}, sse: false, plat: 'chzzk' };
     }
   }
   function savePrefs() {
@@ -335,6 +335,11 @@
       if (!r.ok || !r.data) { liveInfo.set(keyOf(c), { at: now }); return; }
       liveInfo.set(keyOf(c), { live: !!r.data.live, title: r.data.title || '', at: now });
       if (r.data.name && r.data.name !== c.name) names[keyOf(c)] = r.data.name;
+      else if (c.type === 'soop' && !r.data.name && !c.name) {
+        const s2 = await api(`/api/soop-search?q=${encodeURIComponent(c.id)}`);
+        const hit = s2.ok && s2.data && (s2.data.channels || []).find((x) => x.id === c.id);
+        if (hit && hit.name) names[keyOf(c)] = hit.name;
+      }
     }));
     liveBusy = false;
     if (!todo.length) return;
@@ -407,12 +412,18 @@
       if (onDone) onDone(keys);
     }
 
-    async function search(q) {
+    // 채널 이름 검색. plat: 'chzzk' 또는 'soop'(아프리카)
+    async function search(q, plat) {
+      const p = plat || prefs.plat;
+      const label = p === 'soop' ? '아프리카(SOOP)' : '치지직';
       results.hidden = false;
-      results.innerHTML = '<div class="msg">치지직에서 찾는 중…</div>';
-      const r = await api(`/api/chzzk-search?q=${encodeURIComponent(q)}`);
+      results.innerHTML = '<div class="msg"></div>';
+      $('.msg', results).textContent = `${label}에서 찾는 중…`;
+      const r = await api(`/api/${p === 'soop' ? 'soop' : 'chzzk'}-search?q=${encodeURIComponent(q)}`);
       if (r.noBackend) { results.innerHTML = '<div class="msg">이름 검색은 서버가 있어야 돼요. 방송 주소를 붙여넣어 주세요.</div>'; return; }
-      showHits((r.ok && r.data && r.data.channels) || [], '찾은 채널이 없어요.');
+      if (!r.ok) { results.innerHTML = '<div class="msg"></div>'; $('.msg', results).textContent = `${label} 검색이 잠시 안 돼요. 방송 주소를 붙여넣어 주세요.`; return; }
+      const list = ((r.data && r.data.channels) || []).map((ch) => ({ ...ch, type: p }));
+      showHits(list, `${label}에서 찾은 채널이 없어요.`);
     }
 
     // 지금 방송 중인 인기 치지직 채널
@@ -437,14 +448,15 @@
         const nm = document.createElement('b');
         nm.textContent = ch.name + (ch.verified ? ' ✓' : '');
         const sub = document.createElement('span');
+        const platLabel = ch.type === 'soop' ? '아프리카' : '치지직';
         sub.textContent = ch.title
           ? `${ch.viewers != null ? Number(ch.viewers).toLocaleString('ko-KR') + '명 · ' : ''}${ch.title}`
-          : (ch.followers != null ? `팔로워 ${Number(ch.followers).toLocaleString('ko-KR')}명` : '치지직');
+          : `${platLabel} · ${ch.type === 'soop' ? ch.id + ' · ' : ''}${ch.followers != null ? `애청자 ${Number(ch.followers).toLocaleString('ko-KR')}명` : ''}`.replace(/ · $/, '');
         t.append(nm, sub);
         b.append(img, t);
         if (ch.live) { const lb = document.createElement('span'); lb.className = 'livebadge'; lb.textContent = '방송 중'; b.append(lb); }
         b.addEventListener('click', () => {
-          addItems([{ type: 'chzzk', id: ch.id, name: ch.name }]);
+          addItems([{ type: ch.type === 'soop' ? 'soop' : 'chzzk', id: ch.id, name: ch.name }]);
           results.hidden = true;
           input.value = '';
           toast(`${ch.name} 추가했어요`);
@@ -458,14 +470,14 @@
       const text = input.value.trim();
       if (!text) return;
       results.hidden = true;
-      // 주소 모양이 아니면 치지직 채널 이름으로 검색
+      // 주소 모양이 아니면 고른 플랫폼(치지직/아프리카)에서 채널 이름으로 검색
       if (!/[./:@]/.test(text) && !parseStream(text)) { search(text); return; }
       const items = [];
       const bad = [];
       for (const raw of splitInput(text)) {
         const it = parseStream(raw);
         if (!it) bad.push(raw);
-        else if (it.type === 'chzzkq') { search(it.id); return; }
+        else if (it.type === 'chzzkq') { search(it.id, 'chzzk'); return; }
         else items.push(it);
       }
       if (items.length) {
@@ -479,10 +491,27 @@
     const pop = $('.popular', box);
     if (pop) pop.addEventListener('click', popular);
 
+    // 치지직 / 아프리카 고르기 (두 추가 칸이 같은 선택을 씀)
+    for (const b of box.querySelectorAll('.plats button')) {
+      b.addEventListener('click', () => {
+        prefs.plat = b.dataset.plat === 'soop' ? 'soop' : 'chzzk';
+        savePrefs();
+        syncPlats();
+        const text = input.value.trim();
+        if (text && !/[./:@]/.test(text) && !parseStream(text)) search(text);
+        else input.focus();
+      });
+    }
+
     return { input, results };
   }
 
+  function syncPlats() {
+    for (const b of document.querySelectorAll('.plats button')) b.setAttribute('aria-pressed', String(b.dataset.plat === prefs.plat));
+  }
+
   const homeAdd = makeAddBox($('#homeAdd'));
+  syncPlats();
   const popAdd = makeAddBox($('#popAdd'), () => closePop());
 
   function openPop() {

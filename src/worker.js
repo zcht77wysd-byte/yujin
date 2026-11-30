@@ -28,6 +28,7 @@ export default {
       if ((m = p.match(/^\/api\/chzzk\/([0-9a-f]{32})\/chat-token$/))) return json(await chzzkChatToken(m[1]));
       if (p === '/api/chzzk-search') return json(await chzzkSearch(url.searchParams.get('q')), 200, 60);
       if (p === '/api/chzzk-lives') return json(await chzzkLives(), 200, 60);
+      if (p === '/api/soop-search') return json(await soopSearch(url.searchParams.get('q')), 200, 60);
       if (p === '/api/chzzk-chat-sse') return chzzkChatSSE(url);
       if ((m = p.match(/^\/api\/soop\/([A-Za-z0-9_]{2,40})$/))) return json(await soopLive(m[1].toLowerCase()), 200, 30);
       if (p === '/api/youtube/resolve') return json(await ytResolve(url.searchParams), 200, 60);
@@ -228,6 +229,25 @@ export async function soopLive(id) {
     }
   }
   throw lastErr || new Error('soop_unavailable');
+}
+
+// 아프리카(SOOP) 방송인 이름 검색
+export async function soopSearch(q) {
+  q = String(q || '').trim().slice(0, 40);
+  if (!q) return { channels: [] };
+  const url = `https://sch.sooplive.co.kr/api.php?m=bjSearch&v=3.0&szOrder=score&szKeyword=${encodeURIComponent(q)}&nPageNo=1&nListCnt=12`;
+  const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json', Referer: 'https://www.sooplive.co.kr/' }, cf: { cacheTtl: 60, cacheEverything: true } });
+  if (!r.ok) throw new Error(`HTTP ${r.status} from sch.sooplive.co.kr`);
+  const j = JSON.parse(await r.text());
+  const channels = [];
+  for (const d of (j && j.DATA) || []) {
+    const id = String((d && d.user_id) || '').toLowerCase();
+    if (!RE.soop.test(id)) continue;
+    const logo = typeof d.station_logo === 'string' && d.station_logo.startsWith('https://') ? d.station_logo : null;
+    const fans = parseInt(d.favorite_cnt, 10);
+    channels.push({ id, name: String(d.user_nick || id), image: logo, verified: false, followers: Number.isFinite(fans) ? fans : null, live: !!d.broad_no });
+  }
+  return { channels };
 }
 
 /* ---------- 유튜브: @핸들 → 채널 ID, 채널 → 지금 라이브 영상 ID ---------- */

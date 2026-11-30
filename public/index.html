@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>멀티뷰</title>
-<meta name="description" content="치지직, SOOP, 유튜브, 트위치, 킥 방송을 한 화면에서 같이 봅니다.">
+<title>나만의 멀티뷰</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="description" content="나만의 멀티뷰: 치지직, SOOP(아프리카), 유튜브, 트위치, 킥 방송을 한 화면에서 같이 봅니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
@@ -22,7 +23,7 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
   </button>
   <button type="button" id="homeBtn" class="brand" title="홈으로">
-    <span class="lamp" aria-hidden="true"></span>나만의 멀티뷰
+    <svg class="logo" viewBox="0 0 16 16" aria-hidden="true"><rect x="0" y="0" width="7" height="7" rx="1.4"/><rect x="9" y="0" width="7" height="7" rx="1.4"/><rect x="0" y="9" width="7" height="7" rx="1.4"/><rect x="9" y="9" width="7" height="7" rx="1.4"/></svg>나만의 멀티뷰
   </button>
 
   <div id="chips" class="watch-only" role="group" aria-label="방송 켜고 끄기"></div>
@@ -66,7 +67,11 @@
 
     <div class="addbox" id="homeAdd">
       <form autocomplete="off">
-        <input type="text" spellcheck="false" placeholder="방송 주소를 붙여넣거나 치지직 채널 이름으로 검색" aria-label="추가할 방송 주소나 치지직 채널 이름">
+        <div class="plats" role="group" aria-label="이름으로 찾을 플랫폼">
+          <button type="button" data-plat="chzzk" aria-pressed="true">치지직</button>
+          <button type="button" data-plat="soop" aria-pressed="false">아프리카(SOOP)</button>
+        </div>
+        <input type="text" spellcheck="false" placeholder="방송 주소를 붙여넣거나 채널 이름으로 검색" aria-label="추가할 방송 주소나 채널 이름">
         <button type="submit" class="primary">추가</button>
       </form>
       <button type="button" class="popular">지금 방송 중인 인기 치지직 채널 보기</button>
@@ -78,14 +83,14 @@
 
     <p class="formats">
       <b>넣을 수 있는 주소</b>
-      치지직 chzzk.naver.com/live/… 또는 채널 이름 · SOOP www.sooplive.com/station/… · 유튜브 watch?v=… / @핸들 · 트위치 twitch.tv/… · 킥 kick.com/…
+      치지직 chzzk.naver.com/live/… · 아프리카(SOOP) www.sooplive.com/station/… · 치지직·아프리카는 채널 이름으로도 검색 · 유튜브 watch?v=… / @핸들 · 트위치 twitch.tv/… · 킥 kick.com/…
     </p>
     <p class="keys"><kbd>1</kbd>–<kbd>9</kbd> 메인으로 · <kbd>Esc</kbd> 메인 풀기 · <kbd>+</kbd><kbd>−</kbd> 메인 크기 · <kbd>C</kbd> 채팅 · <kbd>F</kbd> 전체화면 · <kbd>Alt</kbd>+<kbd>←</kbd> 뒤로</p>
   </div>
 </section>
 
 <!-- 시청 화면 -->
-<section id="watch" aria-label="멀티뷰">
+<section id="watch" aria-label="나만의 멀티뷰 시청 화면">
   <main id="stage">
     <div id="stageEmpty" hidden>
       <strong>켜진 방송이 없어요</strong>
@@ -107,7 +112,11 @@
 <div id="addPop" role="dialog" aria-label="방송 추가" hidden>
   <div class="addbox" id="popAdd">
     <form autocomplete="off">
-      <input type="text" spellcheck="false" placeholder="방송 주소 또는 치지직 채널 이름" aria-label="추가할 방송 주소나 치지직 채널 이름">
+      <div class="plats" role="group" aria-label="이름으로 찾을 플랫폼">
+        <button type="button" data-plat="chzzk" aria-pressed="true">치지직</button>
+        <button type="button" data-plat="soop" aria-pressed="false">아프리카(SOOP)</button>
+      </div>
+      <input type="text" spellcheck="false" placeholder="방송 주소 또는 채널 이름" aria-label="추가할 방송 주소나 채널 이름">
       <button type="submit" class="primary">추가</button>
     </form>
     <button type="button" class="popular">지금 방송 중인 인기 치지직 채널 보기</button>

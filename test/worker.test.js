@@ -113,3 +113,20 @@ test('치지직 인기 방송: 연령 제한은 빼고', async () => {
   const r = await call('/api/chzzk-lives');
   assert.deepEqual(r.body.channels, [{ id: ID, name: 'A', image: null, verified: true, live: true, title: '방송 A', viewers: 5000 }]);
 });
+
+test('아프리카(SOOP) 이름 검색', async () => {
+  routes['sch.sooplive.co.kr'] = (url) => {
+    assert.match(String(url), /m=bjSearch/);
+    assert.match(String(url), /szKeyword=%EA%B3%A0%EC%A0%84%ED%8C%8C/);
+    return new Response(JSON.stringify({ RESULT: 1, DATA: [
+      { user_id: 'leesh2148', user_nick: '고전파0', station_logo: 'https://profile.img.sooplive.com/LOGO/le/leesh2148/leesh2148.jpg', favorite_cnt: '373049', broad_no: '' },
+      { user_id: 'live1', user_nick: '방송중', station_logo: 'http://x', favorite_cnt: 'x', broad_no: '290000000' },
+      { user_id: '../bad', user_nick: '이상함' },
+    ] }), { headers: { 'content-type': 'text/html' } });
+  };
+  const r = await call('/api/soop-search?q=' + encodeURIComponent('고전파'));
+  assert.deepEqual(r.body.channels, [
+    { id: 'leesh2148', name: '고전파0', image: 'https://profile.img.sooplive.com/LOGO/le/leesh2148/leesh2148.jpg', verified: false, followers: 373049, live: false },
+    { id: 'live1', name: '방송중', image: null, verified: false, followers: null, live: true },
+  ]);
+});

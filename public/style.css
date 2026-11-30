@@ -61,7 +61,7 @@ body.bar-hidden #top { display: none; }
 body.bar-hidden { grid-template-rows: 0 minmax(0, 1fr); }
 .brand { background: transparent; font-weight: 700; font-size: 16px; padding: 0 10px 0 6px; }
 .brand:hover { background: var(--panel-2); }
-.lamp { width: 10px; height: 10px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 3px rgba(102, 57, 112, .35); }
+.logo { width: 20px; height: 20px; fill: var(--brand); stroke: none; }
 .right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 body[data-view="home"] .watch-only { display: none !important; }
 
@@ -100,6 +100,10 @@ body[data-view="watch"] #watch { display: grid; }
 
 .addbox { position: relative; margin-bottom: 22px; }
 .addbox form { display: flex; gap: 8px; }
+.plats { display: flex; flex: none; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+.plats button { height: 38px; padding: 0 12px; background: transparent; color: var(--mute); border-radius: 6px; font-size: 13px; }
+.plats button[aria-pressed="true"] { background: var(--brand); color: #fff; font-weight: 600; }
+#addPop .plats button { height: 34px; padding: 0 10px; }
 .addbox input {
   flex: 1; height: 46px; padding: 0 14px; font-size: 16px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
