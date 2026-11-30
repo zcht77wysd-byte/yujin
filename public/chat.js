@@ -153,6 +153,8 @@
       let ws = null;
       let ping = null;
       let stopped = false;
+      let connected = false;
+      let connectTimer = null;
       let viaProxy = deps.preferProxy && deps.preferProxy();
 
       const send = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
@@ -211,6 +213,8 @@
         switch (m.cmd) {
           case 0: send({ ver: '2', cmd: 10000 }); break; // 서버 ping → pong
           case 10100: { // 연결됨 → 최근 채팅 요청
+            connected = true;
+            clearTimeout(connectTimer);
             const sid = m.bdy && m.bdy.sid;
             send({ ver: '2', cmd: 5101, svcid: 'game', cid, sid, tid: 2, bdy: { recentMessageCount: 50 } });
             sys('채팅에 연결됐어요');
@@ -225,27 +229,27 @@
       }
 
       function open() {
-        let opened = false;
-        try {
-          ws = new WebSocket(viaProxy ? proxy : direct);
-        } catch (e) {
-          ws = null;
-        }
-        if (!ws) return fail(false);
-        ws.addEventListener('open', () => {
-          opened = true;
+        connected = false;
+        let done = false;
+        const sock = (() => { try { return new WebSocket(viaProxy ? proxy : direct); } catch (e) { return null; } })();
+        ws = sock;
+        if (!sock) return fail(false);
+        const end = () => { if (!done) { done = true; clearTimeout(connectTimer); fail(connected); } };
+        sock.addEventListener('open', () => {
           send({ ver: '2', cmd: 100, svcid: 'game', cid, tid: 1, bdy: { uid: null, devType: 2001, accTkn: token, auth: 'READ' } });
           ping = setInterval(() => send({ ver: '2', cmd: 0 }), 20000);
         });
-        ws.addEventListener('message', (e) => onMessage(e.data));
-        ws.addEventListener('close', () => fail(opened));
+        sock.addEventListener('message', (e) => onMessage(e.data));
+        sock.addEventListener('close', end);
+        // 연결 확인(10100)이 8초 안에 안 오면 실패로 보고 다른 길로
+        connectTimer = setTimeout(() => { if (!connected) { try { sock.close(); } catch (e) { /* 무시 */ } end(); } }, 8000);
       }
 
-      function fail(opened) {
+      function fail(wasConnected) {
         clearInterval(ping);
         if (stopped || !isCurrent(job)) return;
-        // 브라우저에서 직접 연결이 막히면 우리 서버를 거쳐서 다시 연결
-        if (!opened && !viaProxy) {
+        // 브라우저에서 바로 붙는 길이 막히거나 받아 주지 않으면 우리 서버를 거쳐서 다시 연결
+        if (!wasConnected && !viaProxy) {
           viaProxy = true;
           if (deps.rememberProxy) deps.rememberProxy();
           open();
@@ -265,6 +269,7 @@
       job.cleanup = () => {
         stopped = true;
         clearInterval(ping);
+        clearTimeout(connectTimer);
         if (ws) { try { ws.close(); } catch (e) { /* 무시 */ } }
       };
       open();
