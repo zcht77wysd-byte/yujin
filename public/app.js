@@ -47,7 +47,7 @@
   const canVolume = (type) => type === 'chzzk' || type === 'yt' || type === 'ytc' || type === 'yth';
   const isYT = (type) => type === 'yt' || type === 'ytc' || type === 'yth';
   // 계정(로그인) 상태. 아래 저장 함수들이 쓰니까 먼저 선언해 둬요. 자세한 건 '계정' 부분에.
-  let account = null; // { username, email }
+  let account = null; // { username }
   let applyingRemote = false; // 계정에서 받은 데이터를 적용하는 중이면 다시 올리지 않게
   let syncTimer = 0;
   let lastPushed = null;
@@ -1971,7 +1971,6 @@
   // 다른 컴퓨터에서 로그인하면 그대로 내려받아요. 바뀔 때마다 1.5초 뒤에 저장.
   const SYNC = 'multiview:sync';
   let acctOff = false; // 서버에 계정 기능이 없으면 버튼을 숨겨요
-  let mailOn = true;
   let syncNote = '';
 
   function loadSync() {
@@ -2056,7 +2055,7 @@
   }
 
   function signedIn(r, how) {
-    account = { username: r.user.username, email: r.user.email };
+    account = { username: r.user.username };
     const mine = syncState.u === account.username;
     if (how === 'boot' && mine) {
       // 새로고침: 이 브라우저에서 아직 못 올린 게 있으면 올리고, 다른 곳에서 바뀌었으면 받아요
@@ -2077,10 +2076,9 @@
       syncState = { u: account.username, at: 0, dirty: true };
       saveSync();
       pushData();
-      if (how === 'signup') toast('가입을 마쳤어요. 이제 내 방송이 계정에 저장돼요');
+      if (how === 'signup') toast(`${account.username}님, 가입을 마쳤어요. 이제 내 방송이 계정에 저장돼요`);
       else if (how !== 'boot') toast(S.channels.length || prefs.favs.length ? '지금 목록을 계정에 저장했어요' : `${account.username}님, 반가워요`);
     }
-    if (how === 'reset') toast('비밀번호를 바꾸고 로그인했어요');
     renderAcct();
   }
 
@@ -2125,7 +2123,6 @@
       if (e.code !== 'network') { acctOff = true; renderAcct(); }
       return;
     }
-    mailOn = r.mail !== false;
     if (r.user) signedIn(r, 'boot');
     else if (syncState.u) { syncState = { u: null, at: 0, dirty: false }; saveSync(); }
   }
@@ -2164,21 +2161,9 @@
     switch (e && e.code) {
       case 'network': return '서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.';
       case 'bad_username': return '아이디는 영어 소문자·숫자·밑줄(_)로 4–20자예요.';
-      case 'bad_email': return '메일 주소를 다시 확인해 주세요.';
       case 'username_taken': return '이미 쓰는 아이디예요. 다른 아이디를 골라 주세요.';
-      case 'email_taken': return '이미 가입된 메일이에요. 로그인하거나 비밀번호 찾기를 써 주세요.';
       case 'bad_login': return '아이디나 비밀번호가 맞지 않아요.';
       case 'locked': return `여러 번 틀려서 잠시 막아 뒀어요. ${min(i.wait)}분 뒤에 다시 해 주세요.`;
-      case 'bad_code': return i.left ? `코드가 맞지 않아요. ${i.left}번 더 넣어 볼 수 있어요.` : '6자리 숫자 코드를 넣어 주세요.';
-      case 'code_expired': return '코드 시간(10분)이 지났어요. "코드 다시 보내기"를 눌러 주세요.';
-      case 'too_many_tries': return '여러 번 틀렸어요. "코드 다시 보내기"로 새 코드를 받아 주세요.';
-      case 'no_code': return '받은 코드가 없어요. "코드 다시 보내기"를 눌러 주세요.';
-      case 'mail_wait': return `메일은 1분에 한 번 보낼 수 있어요. ${i.wait || 60}초 뒤에 다시 해 주세요.`;
-      case 'mail_hour': return `이 메일로 너무 자주 보냈어요. ${min(i.wait)}분 뒤에 다시 해 주세요.`;
-      case 'mail_day': return '오늘 보낼 수 있는 메일을 다 썼어요. 내일 다시 해 주세요.';
-      case 'mail_off': return '메일 보내기가 아직 설정되지 않아서 지금은 가입하거나 비밀번호를 찾을 수 없어요.';
-      case 'mail_failed': return '메일을 보내지 못했어요. 잠시 뒤에 다시 해 주세요.';
-      case 'already_verified': return '이미 인증을 마친 계정이에요. 로그인해 주세요.';
       case 'bad_pw': return '비밀번호가 맞지 않아요.';
       case 'slow_down': return `요청이 너무 많아요. ${min(i.wait)}분 뒤에 다시 해 주세요.`;
       case 'db_off': return '계정 저장소가 아직 준비되지 않았어요. 잠시 뒤에 다시 해 주세요.';
@@ -2209,7 +2194,6 @@
     closePop();
     closeFav();
     $('#acctTitle').textContent = account.username;
-    $('#acctMail').textContent = account.email;
     setSyncNote();
     $('#acctPop').hidden = false;
     $('#acctBtn').setAttribute('aria-expanded', 'true');
@@ -2230,11 +2214,12 @@
     if (!pop.hidden && !pop.contains(e.target) && !$('#acctBtn').contains(e.target)) closeAcct();
   });
   $('#acctOut').addEventListener('click', logout);
+  $('#acctPw').addEventListener('click', () => { closeAcct(); showAuth('pw'); });
   $('#acctDel').addEventListener('click', () => { closeAcct(); showAuth('del'); });
 
   /* 로그인 · 회원가입 창 */
 
-  const auth = { view: 'login', username: '', email: '', mask: '', until: 0, timer: 0, busy: false };
+  const auth = { view: 'login', username: '', busy: false };
   const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fld = (name, label, type, ac, attrs = '', hint = '') => `
       <div class="fld"><label for="af_${name}">${label}</label><input id="af_${name}" name="${name}" type="${type}" autocomplete="${ac}" ${attrs}>${hint ? `<small>${hint}</small>` : ''}</div>`;
@@ -2247,40 +2232,25 @@
       ${fld('pw', '비밀번호', 'password', 'current-password')}
       <p class="auth-msg" aria-live="polite"></p>
       <button type="submit" class="primary wide">로그인</button>
-      <div class="auth-links"><button type="button" class="link" data-go="forgot">비밀번호를 잊었어요</button><button type="button" class="link strong" data-go="signup">회원가입</button></div>`,
+      <div class="auth-links"><span>아직 계정이 없나요?</span><button type="button" class="link strong" data-go="signup">회원가입</button></div>`,
     signup: () => `
       <h2 id="authTitle">회원가입</h2>
-      <p class="auth-sub">가입하면 메일로 6자리 인증 코드를 보내 드려요.</p>
+      <p class="auth-sub">아이디와 비밀번호만 정하면 바로 시작해요. 비밀번호를 잊으면 찾을 수 없으니 꼭 기억해 두세요.</p>
       ${fld('username', '아이디', 'text', 'username', idAttrs(), '영어 소문자·숫자·밑줄(_) 4–20자')}
-      ${fld('email', '메일', 'email', 'email', `value="${escHtml(auth.email)}" spellcheck="false" maxlength="254"`, '가입 인증과 비밀번호 찾기에만 써요')}
       ${fld('pw', '비밀번호', 'password', 'new-password', '', '8자 이상')}
       ${fld('pw2', '비밀번호 확인', 'password', 'new-password')}
       <p class="auth-msg" aria-live="polite"></p>
-      <button type="submit" class="primary wide">인증 메일 받기</button>
+      <button type="submit" class="primary wide">가입하기</button>
       <div class="auth-links"><span>이미 계정이 있나요?</span><button type="button" class="link strong" data-go="login">로그인</button></div>`,
-    verify: () => `
-      <h2 id="authTitle">메일 인증</h2>
-      <p class="auth-sub"><b>${escHtml(auth.mask)}</b> 메일로 보낸 6자리 코드를 넣어 주세요. 코드는 10분 동안 쓸 수 있어요.</p>
-      ${fld('code', '인증 코드', 'text', 'one-time-code', 'class="code" inputmode="numeric" maxlength="6" spellcheck="false"')}
+    pw: () => `
+      <h2 id="authTitle">비밀번호 바꾸기</h2>
+      <p class="auth-sub">바꾸면 다른 컴퓨터에 로그인된 곳은 모두 로그아웃돼요.</p>
+      ${fld('pw', '지금 비밀번호', 'password', 'current-password')}
+      ${fld('next', '새 비밀번호', 'password', 'new-password', '', '8자 이상')}
+      ${fld('next2', '새 비밀번호 확인', 'password', 'new-password')}
       <p class="auth-msg" aria-live="polite"></p>
-      <button type="submit" class="primary wide">인증하고 시작하기</button>
-      <div class="auth-links"><span>메일이 안 보이면 스팸함도 봐 주세요.</span><button type="button" class="link" data-act="resend">코드 다시 보내기</button></div>`,
-    forgot: () => `
-      <h2 id="authTitle">비밀번호 찾기</h2>
-      <p class="auth-sub">가입할 때 쓴 메일을 넣으면 아이디와 비밀번호 재설정 코드를 보내 드려요.</p>
-      ${fld('email', '메일', 'email', 'email', `value="${escHtml(auth.email)}" spellcheck="false" maxlength="254"`)}
-      <p class="auth-msg" aria-live="polite"></p>
-      <button type="submit" class="primary wide">코드 받기</button>
-      <div class="auth-links"><button type="button" class="link" data-go="login">로그인으로 돌아가기</button></div>`,
-    reset: () => `
-      <h2 id="authTitle">새 비밀번호</h2>
-      <p class="auth-sub"><b>${escHtml(auth.mask)}</b> 메일로 보낸 6자리 코드와 새 비밀번호를 넣어 주세요. 메일에 아이디도 적혀 있어요.</p>
-      ${fld('code', '재설정 코드', 'text', 'one-time-code', 'class="code" inputmode="numeric" maxlength="6" spellcheck="false"')}
-      ${fld('pw', '새 비밀번호', 'password', 'new-password', '', '8자 이상')}
-      ${fld('pw2', '새 비밀번호 확인', 'password', 'new-password')}
-      <p class="auth-msg" aria-live="polite"></p>
-      <button type="submit" class="primary wide">비밀번호 바꾸고 로그인</button>
-      <div class="auth-links"><button type="button" class="link" data-go="login">로그인으로 돌아가기</button><button type="button" class="link" data-act="resend">코드 다시 보내기</button></div>`,
+      <button type="submit" class="primary wide">비밀번호 바꾸기</button>
+      <div class="auth-links"><button type="button" class="link" data-act="close">그만두기</button></div>`,
     del: () => `
       <h2 id="authTitle">회원 탈퇴</h2>
       <p class="auth-sub"><b>${escHtml(account ? account.username : '')}</b> 계정과 계정에 저장된 내 방송·즐겨찾기를 지워요. 되돌릴 수 없어요. 이 브라우저에 보이는 목록은 그대로 남아요.</p>
@@ -2295,8 +2265,6 @@
     auth.view = view;
     $('#authForm').innerHTML = VIEWS[view]();
     if (msg) say(msg, kind);
-    else if ((view === 'signup' || view === 'forgot') && !mailOn) say(errText({ code: 'mail_off' }));
-    updResend();
     if (!dlg.open) dlg.showModal();
     const ins = [...$('#authForm').querySelectorAll('input')];
     const first = ins.find((x) => !x.value) || ins[0];
@@ -2312,22 +2280,8 @@
     el.textContent = msg || '';
     el.dataset.kind = kind;
   }
-  function startCool(sec = 60) {
-    auth.until = Date.now() + sec * 1000;
-    updResend();
-  }
-  function updResend() {
-    clearTimeout(auth.timer);
-    const b = $('#authForm [data-act="resend"]');
-    if (!b) return;
-    const left = Math.ceil((auth.until - Date.now()) / 1000);
-    b.disabled = left > 0;
-    b.textContent = left > 0 ? `코드 다시 보내기 (${left}초)` : '코드 다시 보내기';
-    if (left > 0) auth.timer = setTimeout(updResend, 1000);
-  }
 
   const ID_RE = /^[a-z0-9_]{4,20}$/;
-  const MAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
   async function onAuthSubmit(f) {
     const v = (k) => (f.elements[k] ? String(f.elements[k].value) : '');
@@ -2337,53 +2291,27 @@
       auth.username = username;
       if (!ID_RE.test(username)) return say('아이디를 확인해 주세요. 영어 소문자·숫자·밑줄(_) 4–20자예요.');
       if (!v('pw')) return say('비밀번호를 넣어 주세요.');
-      try {
-        const r = await acctApi('/api/auth/login', 'POST', { username, pw: await stretch(username, v('pw')) });
-        closeAuth();
-        signedIn(r, 'login');
-      } catch (e) {
-        if (e.code !== 'not_verified') throw e;
-        auth.mask = e.info.email;
-        if (e.info.sent) startCool();
-        showAuth('verify', e.info.sent ? '아직 메일 인증을 안 했어요. 새 코드를 보냈어요.' : '아직 메일 인증을 안 했어요. 받은 코드를 넣거나 "코드 다시 보내기"를 눌러 주세요.', 'ok');
-      }
+      const r = await acctApi('/api/auth/login', 'POST', { username, pw: await stretch(username, v('pw')) });
+      closeAuth();
+      signedIn(r, 'login');
     } else if (view === 'signup') {
       const username = v('username').trim().toLowerCase();
-      const email = v('email').trim().toLowerCase();
       auth.username = username;
-      auth.email = email;
       if (!ID_RE.test(username)) return say(errText({ code: 'bad_username' }));
-      if (!MAIL_RE.test(email)) return say(errText({ code: 'bad_email' }));
       if (v('pw').length < 8) return say('비밀번호는 8자 이상으로 해 주세요.');
       if (v('pw') !== v('pw2')) return say('비밀번호 확인이 맞지 않아요.');
-      const r = await acctApi('/api/auth/signup', 'POST', { username, email, pw: await stretch(username, v('pw')) });
-      auth.mask = r.email;
-      startCool();
-      showAuth('verify', '인증 메일을 보냈어요.', 'ok');
-    } else if (view === 'verify') {
-      const code = v('code').replace(/\D/g, '');
-      if (code.length !== 6) return say('메일로 받은 6자리 숫자 코드를 넣어 주세요.');
-      const r = await acctApi('/api/auth/verify', 'POST', { username: auth.username, code });
+      const r = await acctApi('/api/auth/signup', 'POST', { username, pw: await stretch(username, v('pw')) });
       closeAuth();
       signedIn(r, 'signup');
-    } else if (view === 'forgot') {
-      const email = v('email').trim().toLowerCase();
-      auth.email = email;
-      if (!MAIL_RE.test(email)) return say(errText({ code: 'bad_email' }));
-      const r = await acctApi('/api/auth/forgot', 'POST', { email });
-      auth.mask = r.email;
-      startCool();
-      showAuth('reset', '가입된 메일이면 코드를 보냈어요.', 'ok');
-    } else if (view === 'reset') {
-      const code = v('code').replace(/\D/g, '');
-      if (code.length !== 6) return say('메일로 받은 6자리 숫자 코드를 넣어 주세요.');
-      if (v('pw').length < 8) return say('비밀번호는 8자 이상으로 해 주세요.');
-      if (v('pw') !== v('pw2')) return say('비밀번호 확인이 맞지 않아요.');
-      const c = await acctApi('/api/auth/reset-check', 'POST', { email: auth.email, code });
-      auth.username = c.username;
-      const r = await acctApi('/api/auth/reset', 'POST', { email: auth.email, code, pw: await stretch(c.username, v('pw')) });
+    } else if (view === 'pw') {
+      if (!account) return closeAuth();
+      if (!v('pw')) return say('지금 비밀번호를 넣어 주세요.');
+      if (v('next').length < 8) return say('새 비밀번호는 8자 이상으로 해 주세요.');
+      if (v('next') !== v('next2')) return say('새 비밀번호 확인이 맞지 않아요.');
+      const name = account.username;
+      await acctApi('/api/auth/password', 'POST', { pw: await stretch(name, v('pw')), next: await stretch(name, v('next')) });
       closeAuth();
-      signedIn(r, 'reset');
+      toast('비밀번호를 바꿨어요');
     } else if (view === 'del') {
       if (!account) return closeAuth();
       if (!v('pw')) return say('비밀번호를 넣어 주세요.');
@@ -2405,42 +2333,24 @@
     try {
       await onAuthSubmit(e.target);
     } catch (err) {
-      if (err.code === 'already_verified') showAuth('login', errText(err), 'ok');
-      else {
-        if (err.code === 'mail_wait') startCool(err.info.wait);
-        say(errText(err));
-      }
+      if (err.code === 'login_needed') { closeAuth(); signedOut('expired'); }
+      else say(errText(err));
     } finally {
       auth.busy = false;
       if (btn.isConnected) { btn.disabled = false; btn.textContent = label; }
     }
   });
 
-  $('#authForm').addEventListener('click', async (e) => {
+  $('#authForm').addEventListener('click', (e) => {
     const b = e.target instanceof Element ? e.target.closest('button[type="button"]') : null;
     if (!b) return;
     if (b.dataset.go) {
-      // 화면을 바꿔도 이미 쓴 아이디·메일은 그대로
+      // 화면을 바꿔도 이미 쓴 아이디는 그대로
       const f = $('#authForm');
       if (f.elements.username) auth.username = f.elements.username.value.trim().toLowerCase();
-      if (f.elements.email) auth.email = f.elements.email.value.trim();
       showAuth(b.dataset.go);
     } else if (b.dataset.act === 'close') {
       closeAuth();
-    } else if (b.dataset.act === 'resend' && !auth.busy) {
-      auth.busy = true;
-      try {
-        if (auth.view === 'verify') auth.mask = (await acctApi('/api/auth/resend', 'POST', { username: auth.username })).email;
-        else await acctApi('/api/auth/forgot', 'POST', { email: auth.email });
-        startCool();
-        say('새 코드를 보냈어요. 이전 코드는 이제 쓸 수 없어요.', 'ok');
-      } catch (err) {
-        if (err.code === 'mail_wait') startCool(err.info.wait);
-        if (err.code === 'already_verified') showAuth('login', errText(err), 'ok');
-        else say(errText(err));
-      } finally {
-        auth.busy = false;
-      }
     }
   });
   $('#authClose').addEventListener('click', closeAuth);
@@ -2449,7 +2359,6 @@
   $('#authDlg').addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === e.currentTarget; });
   $('#authDlg').addEventListener('click', (e) => { if (downOnBackdrop && e.target === e.currentTarget) closeAuth(); downOnBackdrop = false; });
   $('#authDlg').addEventListener('close', () => {
-    clearTimeout(auth.timer);
     $('#authForm').replaceChildren();
     if (!$('#acctBtn').hidden) $('#acctBtn').focus();
   });

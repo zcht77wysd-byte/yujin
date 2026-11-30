@@ -11,9 +11,5 @@
   // 계정 저장소(D1). 처음 배포할 때 Cloudflare가 "multiview-accounts" 데이터베이스를 저절로 만들어 연결해요.
   "d1_databases": [
     { "binding": "DB", "database_name": "multiview-accounts" }
-  ],
-  // 대시보드에서 넣은 변수(메일 설정 등)를 배포할 때 지우지 않게
-  "keep_vars": true
-  // 메일 보내기: Cloudflare 대시보드 > multiview > 설정 > 변수 및 비밀에
-  //   SMTP_USER = 보내는 Gmail 주소, SMTP_PASS = Gmail 앱 비밀번호(16자리) 를 "비밀(Secret)"로 넣어 주세요.
+  ]
 }
