@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>멀티뷰</title>
+<meta name="description" content="치지직, SOOP, 유튜브, 트위치, 킥 방송을 한 화면에서 같이 봅니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="home">
+
+<header id="top">
+  <button type="button" id="backBtn" class="icon" title="뒤로 (Alt+←)" aria-label="뒤로">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
+  <button type="button" id="homeBtn" class="brand" title="홈으로">
+    <span class="lamp" aria-hidden="true"></span>멀티뷰
+  </button>
+
+  <div id="chips" class="watch-only" role="group" aria-label="방송 켜고 끄기"></div>
+
+  <div class="right">
+    <button type="button" id="addBtn" class="ghost watch-only" aria-haspopup="dialog" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>방송 추가
+    </button>
+    <div class="seg watch-only" role="group" aria-label="화면 배치">
+      <button type="button" id="layGrid" aria-pressed="true">격자</button>
+      <button type="button" id="layMain" aria-pressed="false">메인 크게</button>
+    </div>
+    <div id="sizeCtl" class="size watch-only" role="group" aria-label="메인 화면 크기">
+      <button type="button" id="sizeDown" class="icon sm" title="메인 줄이기 (-)" aria-label="메인 줄이기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
+      </button>
+      <output id="sizeVal">80%</output>
+      <button type="button" id="sizeUp" class="icon sm" title="메인 키우기 (+)" aria-label="메인 키우기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
+      </button>
+    </div>
+    <button type="button" id="chatBtn" class="ghost watch-only" aria-pressed="true" title="채팅 보이기/숨기기 (C)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>채팅
+    </button>
+    <button type="button" id="fsBtn" class="icon watch-only" title="전체화면 (F)" aria-label="전체화면">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </div>
+</header>
+
+<!-- 홈: 내 방송 목록 -->
+<section id="home" aria-labelledby="homeTitle">
+  <div class="home-in">
+    <div class="home-head">
+      <div>
+        <h1 id="homeTitle">내 방송</h1>
+        <p class="sub">켜 둔 방송만 멀티뷰 화면에 나와요. 끄면 화면에서 빠지고 재생도 멈춥니다.</p>
+      </div>
+      <button type="button" id="startBtn" class="primary big">멀티뷰 시작</button>
+    </div>
+
+    <div class="addbox" id="homeAdd">
+      <form autocomplete="off">
+        <input type="text" spellcheck="false" placeholder="방송 주소를 붙여넣거나 치지직 채널 이름으로 검색" aria-label="추가할 방송 주소나 치지직 채널 이름">
+        <button type="submit" class="primary">추가</button>
+      </form>
+      <div class="results" hidden></div>
+    </div>
+
+    <ul id="cards" aria-label="내 방송 목록"></ul>
+    <p id="noCards" class="sub" hidden>아직 추가한 방송이 없어요. 위 칸에 주소를 넣어 주세요.</p>
+
+    <p class="formats">
+      <b>넣을 수 있는 주소</b>
+      치지직 chzzk.naver.com/live/… 또는 채널 이름 · SOOP www.sooplive.com/station/… · 유튜브 watch?v=… / @핸들 · 트위치 twitch.tv/… · 킥 kick.com/…
+    </p>
+    <p class="keys"><kbd>1</kbd>–<kbd>9</kbd> 메인으로 · <kbd>Esc</kbd> 메인 풀기 · <kbd>+</kbd><kbd>−</kbd> 메인 크기 · <kbd>C</kbd> 채팅 · <kbd>F</kbd> 전체화면 · <kbd>Alt</kbd>+<kbd>←</kbd> 뒤로</p>
+  </div>
+</section>
+
+<!-- 시청 화면 -->
+<section id="watch" aria-label="멀티뷰">
+  <main id="stage">
+    <div id="stageEmpty" hidden>
+      <strong>켜진 방송이 없어요</strong>
+      <p>위쪽 목록에서 방송을 켜거나 “방송 추가”로 새로 넣어 주세요.</p>
+    </div>
+  </main>
+  <aside id="chat" aria-label="채팅">
+    <div class="chat-head">
+      <div class="tabs" role="tablist" aria-label="채팅 방송 고르기"></div>
+      <button type="button" id="chatClose" class="icon sm" title="채팅 숨기기 (C)" aria-label="채팅 숨기기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+    <div class="chat-body"></div>
+  </aside>
+</section>
+
+<!-- 시청 중 방송 추가 창 -->
+<div id="addPop" role="dialog" aria-label="방송 추가" hidden>
+  <div class="addbox" id="popAdd">
+    <form autocomplete="off">
+      <input type="text" spellcheck="false" placeholder="방송 주소 또는 치지직 채널 이름" aria-label="추가할 방송 주소나 치지직 채널 이름">
+      <button type="submit" class="primary">추가</button>
+    </form>
+    <div class="results" hidden></div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/hls.min.js"></script>
+<script src="parse.js"></script>
+<script src="chat.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

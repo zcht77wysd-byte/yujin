@@ -1,0 +1,15 @@
+{
+  "name": "multiview",
+  "version": "1.0.0",
+  "private": true,
+  "description": "치지직, SOOP, 유튜브, 트위치, 킥 방송을 한 화면에서 같이 보는 사이트",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
