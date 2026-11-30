@@ -107,6 +107,8 @@ body[data-view="watch"] #watch { display: grid; }
 .addbox input::placeholder { color: #7b7083; }
 .addbox input:focus { outline: none; border-color: var(--brand-hi); box-shadow: 0 0 0 3px rgba(102, 57, 112, .35); }
 .addbox .primary { height: 46px; padding: 0 22px; }
+.popular { height: auto; margin-top: 8px; padding: 4px 2px; background: transparent; color: var(--brand-ink); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.popular:hover { color: var(--ink); }
 .results { margin-top: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 6px; max-height: 360px; overflow: auto; }
 .results[hidden] { display: none; }
 .results .msg { padding: 10px; color: var(--mute); }

@@ -104,3 +104,12 @@ test('API가 아닌 주소는 정적 파일', async () => {
   const r = await call('/');
   assert.equal(r.body, '<html>');
 });
+
+test('치지직 인기 방송: 연령 제한은 빼고', async () => {
+  routes['service/v1/lives'] = () => j({ content: { data: [
+    { liveTitle: '방송 A', concurrentUserCount: 5000, adult: false, channel: { channelId: ID, channelName: 'A', verifiedMark: true } },
+    { liveTitle: '성인', concurrentUserCount: 9, adult: true, channel: { channelId: 'b'.repeat(32), channelName: 'B' } },
+  ] } });
+  const r = await call('/api/chzzk-lives');
+  assert.deepEqual(r.body.channels, [{ id: ID, name: 'A', image: null, verified: true, live: true, title: '방송 A', viewers: 5000 }]);
+});

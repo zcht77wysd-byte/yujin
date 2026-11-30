@@ -27,6 +27,7 @@ export default {
       if ((m = p.match(/^\/api\/chzzk\/([0-9a-f]{32})$/))) return json(await chzzkLive(m[1]));
       if ((m = p.match(/^\/api\/chzzk\/([0-9a-f]{32})\/chat-token$/))) return json(await chzzkChatToken(m[1]));
       if (p === '/api/chzzk-search') return json(await chzzkSearch(url.searchParams.get('q')), 200, 60);
+      if (p === '/api/chzzk-lives') return json(await chzzkLives(), 200, 60);
       if (p === '/api/chzzk-chat') return chzzkChatRelay(req, url);
       if ((m = p.match(/^\/api\/soop\/([A-Za-z0-9_]{2,40})$/))) return json(await soopLive(m[1].toLowerCase()), 200, 30);
       if (p === '/api/youtube/resolve') return json(await ytResolve(url.searchParams), 200, 60);
@@ -117,6 +118,27 @@ export async function chzzkSearch(q) {
       verified: !!ch.verifiedMark,
       followers: typeof ch.followerCount === 'number' ? ch.followerCount : null,
       live: !!ch.openLive,
+    });
+  }
+  return { channels };
+}
+
+// 지금 방송 중인 인기 채널 (연령 제한 방송은 빼고)
+export async function chzzkLives() {
+  const j = await getJson('https://api.chzzk.naver.com/service/v1/lives?size=20&sortType=POPULAR', { cf: { cacheTtl: 60, cacheEverything: true } });
+  const data = (j && j.content && j.content.data) || [];
+  const channels = [];
+  for (const d of data) {
+    const ch = d && d.channel;
+    if (!ch || !RE.chzzk.test(ch.channelId || '') || d.adult) continue;
+    channels.push({
+      id: ch.channelId,
+      name: String(ch.channelName || ''),
+      image: typeof ch.channelImageUrl === 'string' && ch.channelImageUrl.startsWith('https://') ? ch.channelImageUrl : null,
+      verified: !!ch.verifiedMark,
+      live: true,
+      title: String(d.liveTitle || '').slice(0, 80),
+      viewers: typeof d.concurrentUserCount === 'number' ? d.concurrentUserCount : null,
     });
   }
   return { channels };

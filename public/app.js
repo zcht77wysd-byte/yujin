@@ -412,9 +412,21 @@
       results.innerHTML = '<div class="msg">치지직에서 찾는 중…</div>';
       const r = await api(`/api/chzzk-search?q=${encodeURIComponent(q)}`);
       if (r.noBackend) { results.innerHTML = '<div class="msg">이름 검색은 서버가 있어야 돼요. 방송 주소를 붙여넣어 주세요.</div>'; return; }
-      const list = (r.ok && r.data && r.data.channels) || [];
-      if (!list.length) { results.innerHTML = '<div class="msg">찾은 채널이 없어요.</div>'; return; }
-      results.replaceChildren(...list.slice(0, 10).map((ch) => {
+      showHits((r.ok && r.data && r.data.channels) || [], '찾은 채널이 없어요.');
+    }
+
+    // 지금 방송 중인 인기 치지직 채널
+    async function popular() {
+      results.hidden = false;
+      results.innerHTML = '<div class="msg">지금 방송 중인 채널을 불러오는 중…</div>';
+      const r = await api('/api/chzzk-lives');
+      if (r.noBackend) { results.innerHTML = '<div class="msg">인기 방송 목록은 서버가 있어야 돼요.</div>'; return; }
+      showHits((r.ok && r.data && r.data.channels) || [], '지금 불러올 수 있는 방송이 없어요.');
+    }
+
+    function showHits(list, emptyMsg) {
+      if (!list.length) { results.innerHTML = '<div class="msg"></div>'; $('.msg', results).textContent = emptyMsg; return; }
+      results.replaceChildren(...list.slice(0, 12).map((ch) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'hit';
@@ -425,7 +437,9 @@
         const nm = document.createElement('b');
         nm.textContent = ch.name + (ch.verified ? ' ✓' : '');
         const sub = document.createElement('span');
-        sub.textContent = ch.followers != null ? `팔로워 ${Number(ch.followers).toLocaleString('ko-KR')}명` : '치지직';
+        sub.textContent = ch.title
+          ? `${ch.viewers != null ? Number(ch.viewers).toLocaleString('ko-KR') + '명 · ' : ''}${ch.title}`
+          : (ch.followers != null ? `팔로워 ${Number(ch.followers).toLocaleString('ko-KR')}명` : '치지직');
         t.append(nm, sub);
         b.append(img, t);
         if (ch.live) { const lb = document.createElement('span'); lb.className = 'livebadge'; lb.textContent = '방송 중'; b.append(lb); }
@@ -461,6 +475,9 @@
       input.value = bad.join(', ');
       if (bad.length) toast(`알아보지 못한 주소: ${bad[0]}${bad.length > 1 ? ` 외 ${bad.length - 1}개` : ''}`);
     });
+
+    const pop = $('.popular', box);
+    if (pop) pop.addEventListener('click', popular);
 
     return { input, results };
   }
