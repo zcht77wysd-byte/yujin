@@ -1462,9 +1462,17 @@
       if (!alive(t) || t.alt !== mode) return;
       if (!ch) return setStatus(t, 'error', { title: '지금은 방송 중이 아니에요', text: '연결할 유튜브 채널을 찾지 못했어요. 홈 화면 카드의 펼쳐보기에서 채널을 골라 주세요.', retry: true });
       const pick = a.pick && a.pick.kind === 'yt' ? a.pick : null;
-      const src = pick
-        ? `https://www.youtube.com/embed/${pick.id}?${ytParams()}`
-        : `https://www.youtube.com/embed/videoseries?list=UU${ch.id.slice(2)}&${ytParams()}`;
+      let src;
+      if (pick) src = `https://www.youtube.com/embed/${pick.id}?${ytParams()}`;
+      else {
+        // 최신 영상부터 차례로: 첫 영상 + 이어서 볼 영상들
+        const vids = (await getYtVideos(ch.id)) || [];
+        if (!alive(t) || t.alt !== mode) return;
+        const ids = vids.map((x) => x.id);
+        src = ids.length
+          ? `https://www.youtube.com/embed/${ids[0]}?playlist=${ids.slice(1, 10).join(',')}&${ytParams()}`
+          : `https://www.youtube.com/embed/videoseries?list=UU${ch.id.slice(2)}&${ytParams()}`;
+      }
       setStatus(t, null);
       addFrame(t, src, 'yt');
       setAltInfo(t, 'yt', pick ? pick.title : `${ch.name} 최신 영상`);
@@ -1534,7 +1542,15 @@
     if (vod === 'mp4') {
       v.src = src; // 파일 하나짜리 다시보기
     } else if (Hls && Hls.isSupported()) {
-      const hls = new Hls({ capLevelToPlayerSize: true, backBufferLength: 30 });
+      const cfg = { capLevelToPlayerSize: true, backBufferLength: 30 };
+      // 치지직 다시보기는 처음 주소에만 인증값(?__gda__=…)이 붙어 있어서, 이어지는 요청에도 같은 값을 붙여야 받아져요
+      const token = vod === 'hls' ? (src.match(/[?&](__gda__=[^&#]+)/) || [])[1] : null;
+      if (token) {
+        cfg.xhrSetup = (xhr, url) => {
+          if (!/[?&]__gda__=/.test(url)) xhr.open('GET', url + (url.includes('?') ? '&' : '?') + token, true);
+        };
+      }
+      const hls = new Hls(cfg);
       t.hls = hls;
       hls.on(Hls.Events.ERROR, (_, e) => {
         if (!e.fatal) return;

@@ -33,12 +33,13 @@ const frame = (label, src) => { const d = document.createElement('div'); d.textC
     const line = t.split('\n').find((x) => x && !x.startsWith('#'));
     if (line) {
       const u2 = new URL(line, base);
+      u2.search = base.search;
       r = await fetch(u2);
       log('variant ' + u2.href.slice(0, 160) + ' status ' + r.status);
       t = await r.text();
       log(t.slice(0, 500));
       const seg = t.split('\n').find((x) => x && !x.startsWith('#'));
-      if (seg) { const u3 = new URL(seg, u2); const r3 = await fetch(u3); log('segment ' + u3.href.slice(0, 160) + ' status ' + r3.status + ' type ' + r3.headers.get('content-type')); }
+      if (seg) { const u3 = new URL(seg, u2); if (!u3.search) u3.search = base.search; const r3 = await fetch(u3); log('segment ' + u3.href.slice(0, 160) + ' status ' + r3.status + ' type ' + r3.headers.get('content-type')); }
     }
   } catch (e) { log('vod error: ' + e); }
 })();
