@@ -3,6 +3,7 @@
  *
  * - 저장소: Cloudflare D1 (wrangler.jsonc 의 DB). 표는 처음 쓸 때 저절로 만들어요.
  * - 메일·인증번호 없음. 가입하면 바로 로그인돼요. 대신 비밀번호를 잊으면 찾을 방법이 없어요.
+ * - 닉네임: 화면에 보이는 이름(1–16자, 한글 가능, 겹쳐도 됨). 비워 두면 아이디가 보여요. '내 정보'에서 바꿀 수 있어요.
  * - 비밀번호: 브라우저에서 PBKDF2로 20만 번 늘린 값(64자리 16진수)을 받고, 여기서 사람마다 다른 소금으로
  *   1만 번 더 늘려서 저장해요. 무료 요금제는 요청 하나에 CPU 10ms까지라 무거운 부분은 브라우저가 맡아요.
  *   원래 비밀번호는 서버에 오지도, 남지도 않아요.
@@ -25,6 +26,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE,
+    nickname TEXT,
     salt TEXT NOT NULL,
     hash TEXT NOT NULL,
     created INTEGER NOT NULL,
@@ -49,12 +51,28 @@ async function open(env) {
   if (!env.DB) fail(503, 'db_off');
   let p = ready.get(env.DB);
   if (!p) {
-    p = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
+    p = prepareTables(env.DB);
     ready.set(env.DB, p);
     p.catch(() => ready.delete(env.DB));
   }
   await p;
   return env.DB;
+}
+
+async function prepareTables(DB) {
+  await DB.batch(SCHEMA.map((s) => DB.prepare(s)));
+  // 닉네임 칸이 생기기 전에 만든 표에는 칸을 더해요
+  let has = false;
+  try {
+    has = ((await DB.prepare('PRAGMA table_info(accounts)').all()).results || []).some((c) => c.name === 'nickname');
+  } catch (e) { /* 확인이 안 되면 그냥 더해 보고, 이미 있으면 넘어가요 */ }
+  if (!has) {
+    try {
+      await DB.prepare('ALTER TABLE accounts ADD COLUMN nickname TEXT').run();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message))) throw e;
+    }
+  }
 }
 
 /* ---------- 입구 ---------- */
@@ -76,6 +94,7 @@ export async function handleAuth(req, env, url) {
     else if (p === '/api/auth/login' && m === 'POST') out = await login(ctx, await body(req));
     else if (p === '/api/auth/logout' && m === 'POST') out = await logout(ctx);
     else if (p === '/api/auth/password' && m === 'POST') out = await changePassword(ctx, await body(req));
+    else if (p === '/api/auth/profile' && m === 'POST') out = await changeProfile(ctx, await body(req));
     else if (p === '/api/auth/delete' && m === 'POST') out = await removeAccount(ctx, await body(req));
     else if (p === '/api/me/data' && m === 'GET') out = await getData(ctx);
     else if (p === '/api/me/data' && m === 'PUT') out = await putData(ctx, await body(req));
@@ -124,9 +143,18 @@ function same(a, b) {
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 }
-const pub = (u) => ({ username: u.username });
+const pub = (u) => ({ username: u.username, nickname: u.nickname || null });
 const cleanUser = (v) => String(v || '').trim().toLowerCase();
 function needUser(v) { const u = cleanUser(v); if (!RE.user.test(u)) fail(400, 'bad_username'); return u; }
+// 닉네임: 보이지 않는 글자는 빼고, 띄어쓰기는 한 칸으로. 비우면 null(아이디가 보여요)
+function needNick(v) {
+  const s = String(v == null ? '' : v)
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if ([...s].length > 16) fail(400, 'bad_nickname');
+  return s || null;
+}
 function needPw(v) { const p = String(v || ''); if (!RE.pw.test(p)) fail(400, 'bad_pw'); return p; }
 
 // 횟수 제한: key마다 sec초 동안 limit번까지
@@ -190,7 +218,7 @@ async function currentUser(ctx, DB) {
   if (!token) return null;
   const sid = await sha256(token);
   const row = await DB.prepare(
-    'SELECT a.id, a.username, a.salt, a.hash, a.fails, a.lock_until, s.expires FROM sessions s JOIN accounts a ON a.id = s.user_id WHERE s.id = ?1',
+    'SELECT a.id, a.username, a.nickname, a.salt, a.hash, a.fails, a.lock_until, s.expires FROM sessions s JOIN accounts a ON a.id = s.user_id WHERE s.id = ?1',
   ).bind(sid).first();
   const t = now();
   if (!row || row.expires <= t) {
@@ -233,13 +261,14 @@ async function me(ctx) {
 async function signup(ctx, b) {
   const username = needUser(b.username);
   const pw = needPw(b.pw);
+  const nickname = needNick(b.nickname);
   const DB = await open(ctx.env);
   await limitOr429(DB, 'signup:' + ctx.ip, 10, 3600);
   if (await DB.prepare('SELECT id FROM accounts WHERE username = ?1').bind(username).first()) fail(409, 'username_taken');
   const salt = hex(rand(16));
-  const r = await DB.prepare('INSERT INTO accounts (username, salt, hash, created) VALUES (?1, ?2, ?3, ?4) RETURNING id')
-    .bind(username, salt, await hashPw(pw, salt), now()).first();
-  const user = { id: r.id, username };
+  const r = await DB.prepare('INSERT INTO accounts (username, nickname, salt, hash, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id')
+    .bind(username, nickname, salt, await hashPw(pw, salt), now()).first();
+  const user = { id: r.id, username, nickname };
   await startSession(ctx, DB, user);
   return { ok: true, user: pub(user), data: null, updated: 0 };
 }
@@ -282,6 +311,15 @@ async function changePassword(ctx, b) {
   ]);
   await startSession(ctx, DB, u);
   return { ok: true };
+}
+
+async function changeProfile(ctx, b) {
+  const nickname = needNick(b.nickname);
+  const DB = await open(ctx.env);
+  const u = await needLogin(ctx, DB);
+  await limitOr429(DB, 'profile:' + u.id, 30, 600);
+  await DB.prepare('UPDATE accounts SET nickname = ?1 WHERE id = ?2').bind(nickname, u.id).run();
+  return { ok: true, user: pub({ ...u, nickname }) };
 }
 
 async function removeAccount(ctx, b) {

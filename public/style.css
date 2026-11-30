@@ -407,8 +407,7 @@ body[data-view="watch"] #acctName { display: none; }
 .acct-note { margin: 14px 0 4px; font-size: 13px; color: var(--mute); line-height: 1.6; }
 .acct-sync { margin: 0 0 14px; min-height: 1.5em; font-size: 12px; color: var(--brand-ink); }
 .acct-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
-.acct-more { display: flex; gap: 6px; }
-.acct-foot .ghost.sm { color: var(--mute); padding: 0 8px; }
+.acct-foot .ghost.sm { color: var(--ink); padding: 0 12px; height: 36px; }
 .acct-foot .primary { height: 36px; }
 
 /* 로그인 · 회원가입 창 */
@@ -424,7 +423,8 @@ body[data-view="watch"] #acctName { display: none; }
 .auth-sub { margin: 0 0 18px; font-size: 13px; color: var(--mute); line-height: 1.6; padding-right: 18px; }
 .auth-sub b { color: var(--ink); font-weight: 600; }
 .fld { display: grid; gap: 5px; margin-bottom: 12px; }
-.fld label { font-size: 13px; font-weight: 600; }
+.fld label, .fld .lab { font-size: 13px; font-weight: 600; }
+.fld .opt { font-weight: 400; color: var(--mute); }
 .fld input {
   height: 42px; padding: 0 12px; border-radius: var(--r);
   background: #000; border: 1px solid var(--line); outline: none;
@@ -432,6 +432,9 @@ body[data-view="watch"] #acctName { display: none; }
 .fld input:focus { border-color: var(--brand-ink); }
 .fld input.code { font-size: 22px; letter-spacing: .4em; font-variant-numeric: tabular-nums; text-align: center; }
 .fld small { font-size: 12px; color: var(--mute); }
+.fld .ro { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-height: 42px; padding: 10px 12px; border-radius: var(--r); background: var(--panel-2); font-weight: 600; }
+.fld .ro small { font-weight: 400; }
+.auth-sep { height: 1px; margin: 18px 0 14px; background: var(--line); }
 .auth-msg { margin: 2px 0 10px; min-height: 1.5em; font-size: 13px; line-height: 1.5; color: #f0a3b4; }
 .auth-msg[data-kind="ok"] { color: var(--brand-ink); }
 .auth-msg:empty { min-height: 0; margin: 0 0 6px; }

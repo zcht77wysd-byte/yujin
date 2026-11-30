@@ -29,10 +29,10 @@ test('회원가입하면 바로 로그인(메일·인증번호 없음)', async (
   const { call } = setup();
   const r = await call('POST', '/api/auth/signup', { username: 'Tester_1', pw: PW });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { ok: true, user: { username: 'tester_1' }, data: null, updated: 0 });
+  assert.deepEqual(r.body, { ok: true, user: { username: 'tester_1', nickname: null }, data: null, updated: 0 });
   assert.match(r.setCookie[0], /^mv_s=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
   const me = await call('GET', '/api/auth/me', undefined, r.cookie);
-  assert.deepEqual(me.body, { user: { username: 'tester_1' }, data: null, updated: 0 });
+  assert.deepEqual(me.body, { user: { username: 'tester_1', nickname: null }, data: null, updated: 0 });
   assert.deepEqual((await call('GET', '/api/auth/me')).body, { user: null });
 });
 
@@ -140,4 +140,40 @@ test('DB가 없으면 503, 예전 메일 인증 표는 정리', async () => {
   await call('GET', '/api/auth/me');
   const names = env.DB._db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
   assert.ok(names.includes('accounts') && !names.includes('users') && !names.includes('codes'), names.join());
+});
+
+test('닉네임: 가입할 때 정하고, 내 정보에서 바꾸고, 비우면 아이디', async () => {
+  const { call } = setup();
+  const r = await call('POST', '/api/auth/signup', { username: 'nick_user', pw: PW, nickname: '  유진의   멀티뷰 ' });
+  assert.deepEqual(r.body.user, { username: 'nick_user', nickname: '유진의 멀티뷰' });
+  const c = r.cookie;
+  assert.equal((await call('GET', '/api/auth/me', undefined, c)).body.user.nickname, '유진의 멀티뷰');
+  assert.equal((await call('POST', '/api/auth/login', { username: 'nick_user', pw: PW })).body.user.nickname, '유진의 멀티뷰');
+
+  const ch = await call('POST', '/api/auth/profile', { nickname: '티뷰의 🎮' }, c);
+  assert.equal(ch.status, 200);
+  assert.deepEqual(ch.body, { ok: true, user: { username: 'nick_user', nickname: '티뷰의 🎮' } });
+  assert.equal((await call('GET', '/api/auth/me', undefined, c)).body.user.nickname, '티뷰의 🎮');
+
+  assert.equal((await call('POST', '/api/auth/profile', { nickname: '가'.repeat(17) }, c)).body.error, 'bad_nickname');
+  assert.equal((await call('POST', '/api/auth/profile', { nickname: '가'.repeat(16) }, c)).status, 200);
+  assert.equal((await call('POST', '/api/auth/profile', { nickname: 'a​\u0007b' }, c)).body.user.nickname, 'ab');
+  assert.equal((await call('POST', '/api/auth/profile', { nickname: '   ' }, c)).body.user.nickname, null);
+  assert.equal((await call('POST', '/api/auth/profile', { nickname: 'x' })).status, 401);
+  // 닉네임은 겹쳐도 돼요
+  assert.equal((await call('POST', '/api/auth/signup', { username: 'nick_two', pw: PW, nickname: '가'.repeat(16) })).status, 200);
+  assert.equal((await call('POST', '/api/auth/signup', { username: 'nick_three', pw: PW, nickname: '가'.repeat(17) })).body.error, 'bad_nickname');
+});
+
+test('닉네임 칸이 없던 예전 표에도 칸을 더해요', async () => {
+  const { env, call } = setup();
+  env.DB._db.exec(`CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, hash TEXT NOT NULL,
+    created INTEGER NOT NULL, fails INTEGER NOT NULL DEFAULT 0, lock_until INTEGER NOT NULL DEFAULT 0)`);
+  env.DB._db.exec("INSERT INTO accounts (username, salt, hash, created) VALUES ('old_user', 's', 'h', 1)");
+  await call('GET', '/api/auth/me');
+  const cols = env.DB._db.prepare('PRAGMA table_info(accounts)').all().map((r) => r.name);
+  assert.ok(cols.includes('nickname'), cols.join());
+  assert.equal(env.DB._db.prepare("SELECT nickname FROM accounts WHERE username = 'old_user'").get().nickname, null);
+  const r = await call('POST', '/api/auth/signup', { username: 'new_user', pw: PW, nickname: '새 사람' });
+  assert.equal(r.body.user.nickname, '새 사람');
 });

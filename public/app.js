@@ -47,7 +47,7 @@
   const canVolume = (type) => type === 'chzzk' || type === 'yt' || type === 'ytc' || type === 'yth';
   const isYT = (type) => type === 'yt' || type === 'ytc' || type === 'yth';
   // 계정(로그인) 상태. 아래 저장 함수들이 쓰니까 먼저 선언해 둬요. 자세한 건 '계정' 부분에.
-  let account = null; // { username }
+  let account = null; // { username, nickname }
   let applyingRemote = false; // 계정에서 받은 데이터를 적용하는 중이면 다시 올리지 않게
   let syncTimer = 0;
   let lastPushed = null;
@@ -2058,7 +2058,7 @@
   }
 
   function signedIn(r, how) {
-    account = { username: r.user.username };
+    account = { username: r.user.username, nickname: r.user.nickname || null };
     const mine = syncState.u === account.username;
     if (how === 'boot' && mine) {
       // 새로고침: 이 브라우저에서 아직 못 올린 게 있으면 올리고, 다른 곳에서 바뀌었으면 받아요
@@ -2073,14 +2073,14 @@
       applyRemote(r.data);
       syncState = { u: account.username, at: r.updated, dirty: false };
       saveSync();
-      if (how !== 'boot') toast(`${account.username}님, 계정에 저장된 내 방송을 불러왔어요`);
+      if (how !== 'boot') toast(`${nick()}님, 계정에 저장된 내 방송을 불러왔어요`);
     } else {
       // 계정에 아직 아무것도 없으면 지금 이 브라우저의 목록을 계정에 저장
       syncState = { u: account.username, at: 0, dirty: true };
       saveSync();
       pushData();
-      if (how === 'signup') toast(`${account.username}님, 가입을 마쳤어요. 이제 내 방송이 계정에 저장돼요`);
-      else if (how !== 'boot') toast(S.channels.length || prefs.favs.length ? '지금 목록을 계정에 저장했어요' : `${account.username}님, 반가워요`);
+      if (how === 'signup') toast(`${nick()}님, 가입을 마쳤어요. 이제 내 방송이 계정에 저장돼요`);
+      else if (how !== 'boot') toast(S.channels.length || prefs.favs.length ? '지금 목록을 계정에 저장했어요' : `${nick()}님, 반가워요`);
     }
     renderAcct();
   }
@@ -2168,6 +2168,7 @@
       case 'bad_login': return '아이디나 비밀번호가 맞지 않아요.';
       case 'locked': return `여러 번 틀려서 잠시 막아 뒀어요. ${min(i.wait)}분 뒤에 다시 해 주세요.`;
       case 'bad_pw': return '비밀번호가 맞지 않아요.';
+      case 'bad_nickname': return '닉네임은 16자까지 쓸 수 있어요.';
       case 'slow_down': return `요청이 너무 많아요. ${min(i.wait)}분 뒤에 다시 해 주세요.`;
       case 'db_off': return '계정 저장소가 아직 준비되지 않았어요. 잠시 뒤에 다시 해 주세요.';
       case 'login_needed': return '로그인 시간이 끝났어요. 다시 로그인해 주세요.';
@@ -2177,13 +2178,17 @@
 
   /* 계정 버튼 · 내 계정 창 */
 
+  // 화면에 보이는 이름: 닉네임, 없으면 아이디
+  const nick = () => (account ? account.nickname || account.username : '');
+  const nickLen = (v) => [...String(v).replace(/\s+/g, ' ').trim()].length;
+
   function renderAcct() {
     const b = $('#acctBtn');
     b.hidden = !isWeb || acctOff;
     b.classList.toggle('in', !!account);
-    $('#acctName').textContent = account ? account.username : '로그인';
-    b.title = account ? `${account.username} · 내 계정` : '로그인 · 회원가입';
-    b.setAttribute('aria-label', account ? `내 계정: ${account.username}` : '로그인');
+    $('#acctName').textContent = account ? nick() : '로그인';
+    b.title = account ? `${nick()} (아이디 ${account.username}) · 내 계정` : '로그인 · 회원가입';
+    b.setAttribute('aria-label', account ? `내 계정: ${nick()}` : '로그인');
     if (!account) closeAcct();
   }
   function setSyncNote(t) {
@@ -2196,7 +2201,8 @@
   function openAcct() {
     closePop();
     closeFav();
-    $('#acctTitle').textContent = account.username;
+    $('#acctTitle').textContent = nick();
+    $('#acctId').textContent = '아이디 ' + account.username;
     setSyncNote();
     $('#acctPop').hidden = false;
     $('#acctBtn').setAttribute('aria-expanded', 'true');
@@ -2217,12 +2223,11 @@
     if (!pop.hidden && !pop.contains(e.target) && !$('#acctBtn').contains(e.target)) closeAcct();
   });
   $('#acctOut').addEventListener('click', logout);
-  $('#acctPw').addEventListener('click', () => { closeAcct(); showAuth('pw'); });
-  $('#acctDel').addEventListener('click', () => { closeAcct(); showAuth('del'); });
+  $('#acctEdit').addEventListener('click', () => { closeAcct(); showAuth('profile'); });
 
   /* 로그인 · 회원가입 창 */
 
-  const auth = { view: 'login', username: '', busy: false };
+  const auth = { view: 'login', username: '', nickname: '', busy: false };
   const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fld = (name, label, type, ac, attrs = '', hint = '') => `
       <div class="fld"><label for="af_${name}">${label}</label><input id="af_${name}" name="${name}" type="${type}" autocomplete="${ac}" ${attrs}>${hint ? `<small>${hint}</small>` : ''}</div>`;
@@ -2239,12 +2244,22 @@
     signup: () => `
       <h2 id="authTitle">회원가입</h2>
       <p class="auth-sub">아이디와 비밀번호만 정하면 바로 시작해요. 비밀번호를 잊으면 찾을 수 없으니 꼭 기억해 두세요.</p>
-      ${fld('username', '아이디', 'text', 'username', idAttrs(), '영어 소문자·숫자·밑줄(_) 4–20자')}
+      ${fld('username', '아이디', 'text', 'username', idAttrs(), '로그인할 때 써요 · 영어 소문자·숫자·밑줄(_) 4–20자')}
+      ${fld('nickname', '닉네임 <span class="opt">(선택)</span>', 'text', 'nickname', `value="${escHtml(auth.nickname)}" maxlength="32" spellcheck="false"`, '화면에 보이는 이름 · 16자까지 · 비우면 아이디로 보여요')}
       ${fld('pw', '비밀번호', 'password', 'new-password', '', '8자 이상')}
       ${fld('pw2', '비밀번호 확인', 'password', 'new-password')}
       <p class="auth-msg" aria-live="polite"></p>
       <button type="submit" class="primary wide">가입하기</button>
       <div class="auth-links"><span>이미 계정이 있나요?</span><button type="button" class="link strong" data-go="login">로그인</button></div>`,
+    profile: () => `
+      <h2 id="authTitle">내 정보</h2>
+      <p class="auth-sub">닉네임은 오른쪽 위와 내 계정 창에 보이는 이름이에요.</p>
+      <div class="fld"><span class="lab">아이디</span><div class="ro">${escHtml(account ? account.username : '')}<small>로그인할 때 쓰는 아이디는 바꿀 수 없어요</small></div></div>
+      ${fld('nickname', '닉네임', 'text', 'nickname', `value="${escHtml(account && account.nickname ? account.nickname : '')}" maxlength="32" spellcheck="false" placeholder="${escHtml(account ? account.username : '')}"`, '16자까지 · 비우면 아이디로 보여요')}
+      <p class="auth-msg" aria-live="polite"></p>
+      <button type="submit" class="primary wide">닉네임 저장</button>
+      <div class="auth-sep" role="separator"></div>
+      <div class="auth-links"><button type="button" class="link" data-go="pw">비밀번호 바꾸기</button><button type="button" class="link" data-go="del">회원 탈퇴</button></div>`,
     pw: () => `
       <h2 id="authTitle">비밀번호 바꾸기</h2>
       <p class="auth-sub">바꾸면 다른 컴퓨터에 로그인된 곳은 모두 로그아웃돼요.</p>
@@ -2253,14 +2268,14 @@
       ${fld('next2', '새 비밀번호 확인', 'password', 'new-password')}
       <p class="auth-msg" aria-live="polite"></p>
       <button type="submit" class="primary wide">비밀번호 바꾸기</button>
-      <div class="auth-links"><button type="button" class="link" data-act="close">그만두기</button></div>`,
+      <div class="auth-links"><button type="button" class="link" data-go="profile">내 정보로 돌아가기</button></div>`,
     del: () => `
       <h2 id="authTitle">회원 탈퇴</h2>
-      <p class="auth-sub"><b>${escHtml(account ? account.username : '')}</b> 계정과 계정에 저장된 내 방송·즐겨찾기를 지워요. 되돌릴 수 없어요. 이 브라우저에 보이는 목록은 그대로 남아요.</p>
+      <p class="auth-sub"><b>${escHtml(nick())}</b>(아이디 ${escHtml(account ? account.username : '')}) 계정과 계정에 저장된 내 방송·즐겨찾기를 지워요. 되돌릴 수 없어요. 이 브라우저에 보이는 목록은 그대로 남아요.</p>
       ${fld('pw', '비밀번호 확인', 'password', 'current-password')}
       <p class="auth-msg" aria-live="polite"></p>
       <button type="submit" class="danger wide">탈퇴하기</button>
-      <div class="auth-links"><button type="button" class="link" data-act="close">그만두기</button></div>`,
+      <div class="auth-links"><button type="button" class="link" data-go="profile">내 정보로 돌아가기</button></div>`,
   };
 
   function showAuth(view, msg, kind) {
@@ -2300,12 +2315,23 @@
     } else if (view === 'signup') {
       const username = v('username').trim().toLowerCase();
       auth.username = username;
+      auth.nickname = v('nickname');
       if (!ID_RE.test(username)) return say(errText({ code: 'bad_username' }));
+      if (nickLen(v('nickname')) > 16) return say(errText({ code: 'bad_nickname' }));
       if (v('pw').length < 8) return say('비밀번호는 8자 이상으로 해 주세요.');
       if (v('pw') !== v('pw2')) return say('비밀번호 확인이 맞지 않아요.');
-      const r = await acctApi('/api/auth/signup', 'POST', { username, pw: await stretch(username, v('pw')) });
+      const r = await acctApi('/api/auth/signup', 'POST', { username, nickname: v('nickname'), pw: await stretch(username, v('pw')) });
+      auth.nickname = '';
       closeAuth();
       signedIn(r, 'signup');
+    } else if (view === 'profile') {
+      if (!account) return closeAuth();
+      if (nickLen(v('nickname')) > 16) return say(errText({ code: 'bad_nickname' }));
+      const r = await acctApi('/api/auth/profile', 'POST', { nickname: v('nickname') });
+      account.nickname = r.user.nickname || null;
+      renderAcct();
+      closeAuth();
+      toast(account.nickname ? `닉네임을 '${account.nickname}'(으)로 바꿨어요` : '닉네임을 비웠어요. 아이디로 보여요');
     } else if (view === 'pw') {
       if (!account) return closeAuth();
       if (!v('pw')) return say('지금 비밀번호를 넣어 주세요.');
@@ -2351,6 +2377,7 @@
       // 화면을 바꿔도 이미 쓴 아이디는 그대로
       const f = $('#authForm');
       if (f.elements.username) auth.username = f.elements.username.value.trim().toLowerCase();
+      if (f.elements.nickname && auth.view === 'signup') auth.nickname = f.elements.nickname.value;
       showAuth(b.dataset.go);
     } else if (b.dataset.act === 'close') {
       closeAuth();
