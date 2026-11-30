@@ -1109,6 +1109,21 @@
     if (!isWeb) toast('파일을 바로 열면 대부분의 방송이 재생되지 않아요. README의 실행 방법을 봐 주세요');
     render();
     resolvePending();
+    hideSplash();
+  }
+
+  // 로딩 화면: 홈으로 열 때는 "나만의 멀티뷰"가 흐려졌다 진해지기를 한 번 반 하고(약 2.7초) 사라짐.
+  // 새로고침해서 바로 시청 화면으로 열 때는 방송을 기다리게 하지 않도록 바로 사라짐.
+  function hideSplash() {
+    const sp = $('#splash');
+    if (!sp) return;
+    const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const want = S.view === 'home' ? (calm ? 1000 : 2700) : 0;
+    const wait = Math.max(0, want - performance.now());
+    setTimeout(() => {
+      sp.classList.add('out');
+      setTimeout(() => sp.remove(), 600);
+    }, wait);
   }
 
   boot();

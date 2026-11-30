@@ -245,6 +245,27 @@ body.chat-off #chat { border-left: 0; }
 #addPop .addbox { margin: 0; }
 #addPop .addbox input, #addPop .addbox .primary { height: 42px; }
 
+/* 로딩 화면: "나만의 멀티뷰"가 흐려졌다 진해지기를 반복하다가 홈으로 */
+#splash {
+  position: fixed; inset: 0; z-index: 100;
+  display: grid; place-items: center;
+  background: #000;
+  transition: opacity .5s ease, visibility 0s linear .5s;
+  /* 스크립트가 멈춰도 6초 뒤엔 저절로 사라지게 */
+  animation: splashAway 0s linear 6s forwards;
+}
+#splash span {
+  font-size: clamp(34px, 5vw, 60px);
+  font-weight: 700;
+  letter-spacing: -.02em;
+  color: #fff;
+  text-shadow: 0 0 28px rgba(102, 57, 112, .9);
+  animation: splashPulse .9s ease-in-out infinite alternate;
+}
+#splash.out { opacity: 0; visibility: hidden; }
+@keyframes splashPulse { from { opacity: .15; } to { opacity: 1; } }
+@keyframes splashAway { to { opacity: 0; visibility: hidden; } }
+
 /* 알림 */
 #toast {
   position: fixed; left: 50%; bottom: 24px; z-index: 60;
@@ -270,4 +291,5 @@ body.chat-off #chat { border-left: 0; }
 @media (prefers-reduced-motion: reduce) {
   .tile, .tile iframe, .tile video, #toast, .cap, #watch, .switch, .switch::after { transition: none; }
   .spin { animation: none; }
+  #splash span { animation: none; }
 }
