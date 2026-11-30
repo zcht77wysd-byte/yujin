@@ -15,6 +15,13 @@
     { type: 'soop', id: 'leesh2148', on: true },
   ];
 
+  // 처음 열었을 때 즐겨찾기에 들어 있는 방송
+  const DEFAULT_FAVS = [
+    { type: 'chzzk', id: 'aedecd121e2cf471fd8510f980cac8b1', name: '운타라' },
+    { type: 'soop', id: 'leesh2148', name: '고전파0' },
+  ];
+  const MAX_FAVS = 60;
+
   const ICON = {
     main: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
     unmain: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
@@ -24,6 +31,7 @@
     close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
     muted: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9.5l4 5M21 9.5l-4 5"/></svg>',
+    star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>',
     sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>',
   };
 
@@ -33,12 +41,11 @@
   const tiles = new Map(); // key → 타일
   const liveInfo = new Map(); // key → { live, title, at }
   const pendingFail = new Map(); // 치지직 이름 검색 실패 이유
-  let prefs = loadPrefs();
-
   const keyOf = (c) => c.type + ':' + c.id;
   const active = () => S.channels.filter((c) => c.on);
   const canVolume = (type) => type === 'chzzk' || type === 'yt' || type === 'ytc' || type === 'yth';
   const isYT = (type) => type === 'yt' || type === 'ytc' || type === 'yth';
+  let prefs = loadPrefs();
 
   function displayName(c) {
     if (c.name) return c.name;
@@ -51,10 +58,24 @@
   function loadPrefs() {
     try {
       const p = JSON.parse(localStorage.getItem(PREFS) || '{}');
-      return { vol: p.vol || {}, found: p.found || {}, sse: !!p.sse, plat: p.plat === 'soop' ? 'soop' : 'chzzk' };
+      return { vol: p.vol || {}, found: p.found || {}, sse: !!p.sse, plat: p.plat === 'soop' ? 'soop' : 'chzzk', favs: cleanFavs(p.favs) };
     } catch (e) {
-      return { vol: {}, found: {}, sse: false, plat: 'chzzk' };
+      return { vol: {}, found: {}, sse: false, plat: 'chzzk', favs: cleanFavs(null) };
     }
+  }
+  // 저장된 즐겨찾기를 믿을 수 있는 모양으로. 처음이면 기본 즐겨찾기.
+  function cleanFavs(list) {
+    if (!Array.isArray(list)) return DEFAULT_FAVS.map((f) => ({ ...f }));
+    const out = [];
+    const seen = new Set();
+    for (const f of list) {
+      const it = f && parseStream(f.type + ':' + f.id);
+      if (!it || it.type === 'chzzkq' || seen.has(keyOf(it))) continue;
+      seen.add(keyOf(it));
+      out.push({ type: it.type, id: it.id, name: typeof f.name === 'string' ? f.name.slice(0, 60) : null });
+      if (out.length >= MAX_FAVS) break;
+    }
+    return out;
   }
   function savePrefs() {
     try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch (e) { /* 저장 불가 */ }
@@ -234,6 +255,7 @@
     normalize();
     store(snapshot());
     closePop();
+    closeFav();
     render();
     resolvePending();
   });
@@ -249,8 +271,10 @@
     document.body.dataset.view = S.view;
     document.body.classList.toggle('chat-off', !S.chat);
     $('#backBtn').disabled = idx === 0 && S.view === 'home';
+    syncFavNames();
     renderHome();
     renderWatch();
+    if (!$('#favPop').hidden) renderFavs();
   }
 
   function renderHome() {
@@ -279,6 +303,7 @@
         <div class="st"></div>
       </div>
       <div class="acts">
+        ${c.type === 'chzzkq' ? '' : `<button type="button" class="star" data-act="fav">${ICON.star}</button>`}
         <button type="button" data-act="up" title="앞으로" aria-label="앞으로 옮기기">${ICON.up}</button>
         <a target="_blank" rel="noopener" title="원래 사이트에서 열기" aria-label="원래 사이트에서 열기">${ICON.open}</a>
         <button type="button" data-act="remove" title="목록에서 빼기" aria-label="목록에서 빼기">${ICON.close}</button>
@@ -289,6 +314,8 @@
     $('.nm', li).textContent = displayName(c);
     $('.acts a', li).href = sourceUrl(c);
     $('[data-act="up"]', li).disabled = i === 0;
+    const star = $('[data-act="fav"]', li);
+    if (star) setStar(star, c);
     const st = $('.st', li);
     if (c.type === 'chzzkq') {
       const why = pendingFail.get(c.id);
@@ -309,6 +336,7 @@
     if (!btn) return;
     const key = btn.closest('.card').dataset.key;
     const act = btn.dataset.act;
+    if (act === 'fav') { const c = S.channels.find((x) => keyOf(x) === key); if (c) toggleFav(c); return; }
     commit((s) => {
       const i = s.channels.findIndex((c) => keyOf(c) === key);
       if (i < 0) return;
@@ -319,34 +347,257 @@
   });
 
   $('#startBtn').addEventListener('click', () => commit((s) => { s.view = 'watch'; }));
-  $('#homeBtn').addEventListener('click', () => { closePop(); commit((s) => { s.view = 'home'; }); });
+  $('#homeBtn').addEventListener('click', () => { closePop(); closeFav(); commit((s) => { s.view = 'home'; }); });
   $('#backBtn').addEventListener('click', goBack);
 
-  // 홈에서 치지직·SOOP 방송 중인지 확인(1분마다)
+  // 치지직·SOOP 방송 중인지 확인(1분 안에 본 건 다시 묻지 않음). 홈 카드와 즐겨찾기 목록이 같이 씀.
+  const checking = new Set();
+  async function checkLive(list) {
+    const now = Date.now();
+    const todo = list.filter((c) => {
+      if (c.type !== 'chzzk' && c.type !== 'soop') return false;
+      const k = keyOf(c);
+      const info = liveInfo.get(k);
+      return !checking.has(k) && !(info && now - info.at < 60000);
+    });
+    const names = {};
+    for (const c of todo) checking.add(keyOf(c));
+    await Promise.all(todo.map(async (c) => {
+      const k = keyOf(c);
+      try {
+        const r = await api(c.type === 'chzzk' ? `/api/chzzk/${c.id}` : `/api/soop/${c.id}`);
+        if (!r.ok || !r.data) { liveInfo.set(k, { at: now }); return; }
+        liveInfo.set(k, { live: !!r.data.live, title: r.data.title || '', at: now });
+        if (r.data.name && r.data.name !== c.name) names[k] = r.data.name;
+        else if (c.type === 'soop' && !r.data.name && !c.name) {
+          const s2 = await api(`/api/soop-search?q=${encodeURIComponent(c.id)}`);
+          const hit = s2.ok && s2.data && (s2.data.channels || []).find((x) => x.id === c.id);
+          if (hit && hit.name) names[k] = hit.name;
+        }
+      } finally {
+        checking.delete(k);
+      }
+    }));
+    return { n: todo.length, names };
+  }
+
+  // 새로 알게 된 이름을 내 방송과 즐겨찾기에 반영
+  function applyNames(names) {
+    if (!Object.keys(names).length) return false;
+    let favChanged = false;
+    for (const f of prefs.favs) if (names[keyOf(f)] && names[keyOf(f)] !== f.name) { f.name = String(names[keyOf(f)]).slice(0, 60); favChanged = true; }
+    if (favChanged) savePrefs();
+    if (S.channels.some((c) => names[keyOf(c)])) {
+      commit((s) => { for (const c of s.channels) if (names[keyOf(c)]) c.name = String(names[keyOf(c)]).slice(0, 60); }, false);
+      return true;
+    }
+    return false;
+  }
+
   let liveBusy = false;
   async function refreshLive() {
     if (liveBusy || S.view !== 'home') return;
     liveBusy = true;
-    const now = Date.now();
-    const todo = S.channels.filter((c) => (c.type === 'chzzk' || c.type === 'soop') && !(liveInfo.get(keyOf(c)) && now - liveInfo.get(keyOf(c)).at < 60000));
-    const names = {};
-    await Promise.all(todo.map(async (c) => {
-      const r = await api(c.type === 'chzzk' ? `/api/chzzk/${c.id}` : `/api/soop/${c.id}`);
-      if (!r.ok || !r.data) { liveInfo.set(keyOf(c), { at: now }); return; }
-      liveInfo.set(keyOf(c), { live: !!r.data.live, title: r.data.title || '', at: now });
-      if (r.data.name && r.data.name !== c.name) names[keyOf(c)] = r.data.name;
-      else if (c.type === 'soop' && !r.data.name && !c.name) {
-        const s2 = await api(`/api/soop-search?q=${encodeURIComponent(c.id)}`);
-        const hit = s2.ok && s2.data && (s2.data.channels || []).find((x) => x.id === c.id);
-        if (hit && hit.name) names[keyOf(c)] = hit.name;
-      }
-    }));
+    const { n, names } = await checkLive(S.channels);
     liveBusy = false;
-    if (!todo.length) return;
-    if (Object.keys(names).length) commit((s) => { for (const c of s.channels) if (names[keyOf(c)]) c.name = String(names[keyOf(c)]).slice(0, 60); }, false);
-    else if (S.view === 'home') { $('#cards').replaceChildren(...S.channels.map(cardEl)); }
+    if (!n) return;
+    if (!applyNames(names) && S.view === 'home') $('#cards').replaceChildren(...S.channels.map(cardEl));
+    if (!$('#favPop').hidden) renderFavs();
   }
-  setInterval(() => { if (S.view === 'home' && !document.hidden) refreshLive(); }, 60000);
+  setInterval(() => {
+    if (document.hidden) return;
+    if (S.view === 'home') refreshLive();
+    if (!$('#favPop').hidden) refreshFavs();
+  }, 60000);
+
+  /* ---------- 즐겨찾기 ---------- */
+
+  const isFav = (c) => prefs.favs.some((f) => keyOf(f) === keyOf(c));
+
+  function setStar(btn, c) {
+    const on = isFav(c);
+    btn.setAttribute('aria-pressed', String(on));
+    const label = on ? '즐겨찾기에서 빼기' : '즐겨찾기에 넣기';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+
+  function toggleFav(c) {
+    if (c.type === 'chzzkq') return;
+    const k = keyOf(c);
+    const i = prefs.favs.findIndex((f) => keyOf(f) === k);
+    if (i >= 0) {
+      prefs.favs.splice(i, 1);
+      toast(`${displayName(c)} 즐겨찾기에서 뺐어요`);
+    } else {
+      if (prefs.favs.length >= MAX_FAVS) { toast(`즐겨찾기는 ${MAX_FAVS}개까지 넣을 수 있어요`); return; }
+      prefs.favs.push({ type: c.type, id: c.id, name: c.name || null });
+      toast(`${displayName(c)} 즐겨찾기에 넣었어요`);
+    }
+    savePrefs();
+    syncStars();
+    if (!$('#favPop').hidden) renderFavs();
+  }
+
+  // 카드와 방송 화면의 별 모양만 다시 맞춤
+  function syncStars() {
+    for (const b of document.querySelectorAll('.card .star, .tile .star')) {
+      const k = b.closest('[data-key]').dataset.key;
+      const c = S.channels.find((x) => keyOf(x) === k);
+      if (c) setStar(b, c);
+    }
+  }
+
+  function syncFavNames() {
+    let changed = false;
+    for (const f of prefs.favs) {
+      const c = S.channels.find((x) => keyOf(x) === keyOf(f));
+      if (c && c.name && c.name !== f.name) { f.name = c.name; changed = true; }
+    }
+    if (changed) savePrefs();
+  }
+
+  function favStatus(f) {
+    const info = liveInfo.get(keyOf(f));
+    if (info && info.live) return { live: true, text: '방송 중' + (info.title ? ' · ' + info.title : '') };
+    if (info && info.live === false) return { live: false, text: `${PLATFORM[f.type].label} · 오프라인` };
+    if ((f.type === 'chzzk' || f.type === 'soop') && !info) return { live: false, text: `${PLATFORM[f.type].label} · 확인 중…` };
+    return { live: false, text: PLATFORM[f.type].label };
+  }
+
+  function renderFavs() {
+    const list = prefs.favs;
+    $('#favCount').textContent = list.length ? `${list.length}개` : '';
+    $('#favEmpty').hidden = list.length > 0;
+    $('#favLiveOn').hidden = !list.some((f) => f.type === 'chzzk' || f.type === 'soop');
+    $('#favList').replaceChildren(...list.map((f, i) => {
+      const k = keyOf(f);
+      const ch = S.channels.find((x) => keyOf(x) === k);
+      const on = !!(ch && ch.on);
+      const st = favStatus(f);
+      const li = document.createElement('li');
+      li.className = 'fav';
+      li.dataset.key = k;
+      li.innerHTML = `
+        <span class="no" aria-hidden="true">${i + 1}</span>
+        <button type="button" class="go" data-act="go">
+          <span class="nm"><i style="--c:${PLATFORM[f.type].color}"></i><span></span></span>
+          <span class="st"></span>
+        </button>
+        <span class="acts">
+          <button type="button" class="switch" role="switch" data-act="toggle"></button>
+          <button type="button" data-act="up" title="위로" aria-label="위로 옮기기">${ICON.up}</button>
+          <a target="_blank" rel="noopener" title="원래 사이트에서 열기" aria-label="원래 사이트에서 열기">${ICON.open}</a>
+          <button type="button" class="star" data-act="unfav" aria-pressed="true" title="즐겨찾기에서 빼기" aria-label="즐겨찾기에서 빼기">${ICON.star}</button>
+        </span>`;
+      const name = displayName(f);
+      $('.nm span', li).textContent = name;
+      const stEl = $('.st', li);
+      stEl.textContent = st.text;
+      stEl.classList.toggle('live', st.live);
+      $('.go', li).setAttribute('aria-label', `${i + 1}. ${name}, ${st.text}. 바로 보기`);
+      const sw = $('.switch', li);
+      sw.setAttribute('aria-checked', String(on));
+      sw.setAttribute('aria-label', `${name} 멀티뷰에서 ${on ? '끄기' : '켜기'}`);
+      sw.title = on ? '멀티뷰에서 끄기' : '멀티뷰에 켜기';
+      $('[data-act="up"]', li).disabled = i === 0;
+      $('a', li).href = sourceUrl(f);
+      return li;
+    }));
+  }
+
+  let favBusy = false;
+  async function refreshFavs() {
+    if (favBusy) return;
+    favBusy = true;
+    const { n, names } = await checkLive(prefs.favs);
+    favBusy = false;
+    if (!n) return;
+    applyNames(names);
+    if (!$('#favPop').hidden) renderFavs();
+    if (S.view === 'home') $('#cards').replaceChildren(...S.channels.map(cardEl));
+  }
+
+  function openFav() {
+    closePop();
+    $('#favPop').hidden = false;
+    placeFav();
+    $('#favBtn').setAttribute('aria-expanded', 'true');
+    renderFavs();
+    refreshFavs();
+    const first = $('#favList .go');
+    if (first) first.focus();
+  }
+  // 목록 버튼 바로 아래, 오른쪽 끝을 맞춰서. 창 크기가 바뀌어도 화면 밖으로 나가지 않게.
+  function placeFav() {
+    const pop = $('#favPop');
+    if (pop.hidden) return;
+    const r = $('#favBtn').getBoundingClientRect();
+    pop.style.left = Math.max(12, Math.min(window.innerWidth - pop.offsetWidth - 12, r.right - pop.offsetWidth)) + 'px';
+  }
+  window.addEventListener('resize', placeFav);
+  function closeFav() {
+    const pop = $('#favPop');
+    if (pop.hidden) return;
+    pop.hidden = true;
+    $('#favBtn').setAttribute('aria-expanded', 'false');
+  }
+  const toggleFavPop = () => ($('#favPop').hidden ? openFav() : closeFav());
+  $('#favBtn').addEventListener('click', toggleFavPop);
+  document.addEventListener('pointerdown', (e) => {
+    const pop = $('#favPop');
+    if (!pop.hidden && !pop.contains(e.target) && !$('#favBtn').contains(e.target)) closeFav();
+  });
+
+  $('#favList').addEventListener('click', (e) => {
+    const btn = e.target instanceof Element ? e.target.closest('button[data-act]') : null;
+    if (!btn) return;
+    const k = btn.closest('.fav').dataset.key;
+    const i = prefs.favs.findIndex((f) => keyOf(f) === k);
+    if (i < 0) return;
+    const f = prefs.favs[i];
+    const act = btn.dataset.act;
+    if (act === 'unfav') { toggleFav(f); return; }
+    if (act === 'up') {
+      if (i > 0) { prefs.favs.splice(i - 1, 0, prefs.favs.splice(i, 1)[0]); savePrefs(); renderFavs(); $(`#favList .fav[data-key="${CSS.escape(k)}"] [data-act="up"]`)?.focus(); }
+      return;
+    }
+    if (act === 'toggle') {
+      commit((s) => {
+        const ex = s.channels.find((x) => keyOf(x) === k);
+        if (ex) ex.on = !ex.on;
+        else s.channels.push({ type: f.type, id: f.id, name: f.name || null, on: true });
+      });
+      const sw = $(`#favList .fav[data-key="${CSS.escape(k)}"] .switch`);
+      if (sw) sw.focus();
+      return;
+    }
+    if (act === 'go') {
+      // 그 방송을 켜고 바로 방송 화면으로
+      closeFav();
+      commit((s) => {
+        const ex = s.channels.find((x) => keyOf(x) === k);
+        if (ex) ex.on = true;
+        else s.channels.push({ type: f.type, id: f.id, name: f.name || null, on: true });
+        s.view = 'watch';
+      });
+      if (!active().some((c) => keyOf(c) === k)) toast(`한 번에 ${MAX_ON}개까지 켤 수 있어요. 다른 방송을 하나 꺼 주세요`);
+    }
+  });
+
+  $('#favLiveOn').addEventListener('click', async () => {
+    await refreshFavs();
+    const live = prefs.favs.filter((f) => (liveInfo.get(keyOf(f)) || {}).live);
+    if (!live.length) { toast('지금 방송 중인 즐겨찾기가 없어요'); return; }
+    commit((s) => {
+      for (const f of live) {
+        const ex = s.channels.find((x) => keyOf(x) === keyOf(f));
+        if (ex) ex.on = true;
+        else s.channels.push({ type: f.type, id: f.id, name: f.name || null, on: true });
+      }
+    });
+    toast(`방송 중인 즐겨찾기 ${live.length}개를 켰어요`);
+  });
 
   /* ---------- 치지직 이름 → 채널 ---------- */
 
@@ -515,6 +766,7 @@
   const popAdd = makeAddBox($('#popAdd'), () => closePop());
 
   function openPop() {
+    closeFav();
     const pop = $('#addPop');
     const r = $('#addBtn').getBoundingClientRect();
     pop.style.left = Math.max(12, Math.min(window.innerWidth - pop.offsetWidth - 12, r.right - 520)) + 'px';
@@ -632,6 +884,8 @@
       const isMain = S.main === t.key;
       t.el.classList.toggle('main', isMain);
       t.el.classList.toggle('dim', !!S.main && !isMain);
+      const sb = $('.star', t.el);
+      if (sb) setStar(sb, t.item);
       const mb = $('[data-act="main"]', t.el);
       mb.innerHTML = isMain ? ICON.unmain : ICON.main;
       const label = isMain ? '격자로 돌아가기' : '메인으로 크게';
@@ -654,6 +908,7 @@
         <span class="badge">메인</span>
         <span class="acts">
           ${canVolume(c.type) ? `<span class="vol"><button type="button" data-act="mute" title="소리 켜기" aria-label="소리 켜기">${ICON.muted}</button><input type="range" min="0" max="100" step="1" value="${vol}" aria-label="볼륨"><span class="v">${vol}</span></span>` : ''}
+          ${c.type === 'chzzkq' ? '' : `<button type="button" class="star" data-act="fav">${ICON.star}</button>`}
           <button type="button" data-act="main"></button>
           <button type="button" data-act="chat" title="이 방송 채팅 보기" aria-label="이 방송 채팅 보기">${ICON.chat}</button>
           <a target="_blank" rel="noopener" title="원래 사이트에서 열기" aria-label="원래 사이트에서 열기">${ICON.open}</a>
@@ -1011,6 +1266,7 @@
     const t = tiles.get(key);
     const act = btn.dataset.act;
     if (act === 'main') setMain(key);
+    else if (act === 'fav') { const c = S.channels.find((x) => keyOf(x) === key); if (c) toggleFav(c); }
     else if (act === 'mute' && t) setMuted(t, !t.muted);
     else if (act === 'chat') commit((s) => { s.chat = true; s.chatKey = key; });
     else if (act === 'off') commit((s) => { const c = s.channels.find((x) => keyOf(x) === key); if (c) c.on = false; });
@@ -1091,12 +1347,15 @@
   document.addEventListener('keydown', (e) => {
     const typing = e.target instanceof Element && e.target.matches('input, textarea');
     if (e.key === 'Escape') {
+      if (!$('#favPop').hidden) { closeFav(); $('#favBtn').focus(); return; }
       if (!$('#addPop').hidden) { closePop(); return; }
       if (typing) { e.target.blur(); return; }
       if (S.view === 'watch' && S.main) commit((s) => { s.main = null; });
       return;
     }
-    if (typing || e.ctrlKey || e.metaKey || e.altKey || S.view !== 'watch') return;
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === 'l') { toggleFavPop(); return; }
+    if (S.view !== 'watch') return;
     const k = e.key.toLowerCase();
     if (k === 'c') commit((s) => { s.chat = !s.chat; });
     else if (k === 'f') toggleFullscreen();

@@ -29,6 +29,9 @@
   <div id="chips" class="watch-only" role="group" aria-label="방송 켜고 끄기"></div>
 
   <div class="right">
+    <button type="button" id="favBtn" class="ghost" aria-haspopup="dialog" aria-expanded="false" aria-controls="favPop" title="즐겨찾기 목록 (L)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>목록
+    </button>
     <button type="button" id="addBtn" class="ghost watch-only" aria-haspopup="dialog" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>방송 추가
     </button>
@@ -85,7 +88,7 @@
       <b>넣을 수 있는 주소</b>
       치지직 chzzk.naver.com/live/… · 아프리카(SOOP) www.sooplive.com/station/… · 치지직·아프리카는 채널 이름으로도 검색 · 유튜브 watch?v=… / @핸들 · 트위치 twitch.tv/… · 킥 kick.com/…
     </p>
-    <p class="keys"><kbd>1</kbd>–<kbd>9</kbd> 메인으로 · <kbd>Esc</kbd> 메인 풀기 · <kbd>+</kbd><kbd>−</kbd> 메인 크기 · <kbd>C</kbd> 채팅 · <kbd>F</kbd> 전체화면 · <kbd>Alt</kbd>+<kbd>←</kbd> 뒤로</p>
+    <p class="keys"><kbd>1</kbd>–<kbd>9</kbd> 메인으로 · <kbd>Esc</kbd> 메인 풀기 · <kbd>+</kbd><kbd>−</kbd> 메인 크기 · <kbd>C</kbd> 채팅 · <kbd>F</kbd> 전체화면 · <kbd>L</kbd> 즐겨찾기 목록 · <kbd>Alt</kbd>+<kbd>←</kbd> 뒤로</p>
   </div>
 </section>
 
@@ -121,6 +124,20 @@
     </form>
     <button type="button" class="popular">지금 방송 중인 인기 치지직 채널 보기</button>
     <div class="results" hidden></div>
+  </div>
+</div>
+
+<!-- 즐겨찾기 목록 -->
+<div id="favPop" role="dialog" aria-labelledby="favTitle" hidden>
+  <div class="fav-head">
+    <h2 id="favTitle">즐겨찾기 목록</h2>
+    <span id="favCount" class="cnt"></span>
+  </div>
+  <ol id="favList" aria-labelledby="favTitle"></ol>
+  <p id="favEmpty" hidden>아직 즐겨찾기한 방송이 없어요.<br>방송 카드나 방송 화면 위쪽의 <b>☆</b>를 누르면 여기에 모여요.</p>
+  <div class="fav-foot">
+    <span class="hint">이름을 누르면 바로 그 방송을 봐요</span>
+    <button type="button" id="favLiveOn" class="ghost">방송 중인 것 모두 켜기</button>
   </div>
 </div>
 

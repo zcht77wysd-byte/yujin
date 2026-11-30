@@ -124,7 +124,7 @@ body[data-view="watch"] #watch { display: grid; }
 .hit .t span { font-size: 12px; color: var(--mute); }
 .livebadge { font-size: 11px; font-weight: 700; color: #fff; background: var(--brand); padding: 2px 7px; border-radius: 4px; }
 
-#cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+#cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
 .card {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px;
   padding: 14px 12px 14px 16px; border-radius: 12px;
@@ -249,6 +249,49 @@ body.chat-off #chat { border-left: 0; }
 #addPop .addbox { margin: 0; }
 #addPop .addbox input, #addPop .addbox .primary { height: 42px; }
 
+/* 즐겨찾기 별 */
+.star[aria-pressed="true"] { color: #e0b6ef !important; }
+.star[aria-pressed="true"] svg { fill: currentColor; }
+#favBtn[aria-expanded="true"] { background: var(--panel-2); color: var(--ink); }
+
+/* 즐겨찾기 목록 */
+#favPop {
+  position: fixed; z-index: 50; top: 58px; width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 76px);
+  display: flex; flex-direction: column;
+  padding: 14px 8px 8px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--brand);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .7);
+}
+#favPop[hidden] { display: none; }
+.fav-head { display: flex; align-items: baseline; gap: 8px; padding: 0 8px 10px; border-bottom: 1px solid var(--line); }
+.fav-head h2 { margin: 0; font-size: 16px; }
+.fav-head .cnt { color: var(--mute); font-size: 13px; }
+#favList { list-style: none; margin: 0; padding: 6px 0; overflow-y: auto; flex: 1; min-height: 0; }
+#favList:empty { display: none; }
+.fav { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; border-radius: 8px; }
+.fav:hover, .fav:focus-within { background: var(--panel-2); }
+.fav .no { font-size: 12px; font-weight: 600; color: var(--mute); text-align: right; font-variant-numeric: tabular-nums; }
+.fav .go { width: 100%; height: auto; min-height: 44px; padding: 4px 4px; display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; justify-items: start; align-content: center; gap: 1px; background: transparent; text-align: left; white-space: normal; border-radius: 6px; }
+.fav .go .nm { display: flex; align-items: center; gap: 6px; max-width: 100%; font-weight: 600; font-size: 14px; }
+.fav .go .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav .go .nm i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.fav .go .st { max-width: 100%; font-size: 12px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav .go .st.live { color: var(--brand-ink); }
+.fav .go .st.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #e0b6ef; margin-right: 5px; vertical-align: 1px; }
+.fav .acts { display: flex; align-items: center; gap: 2px; }
+.fav .acts > button:not(.switch), .fav .acts a { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 6px; color: var(--mute); background: transparent; }
+.fav .acts > button:not(.switch):hover, .fav .acts a:hover { background: var(--line); color: var(--ink); }
+.fav .acts svg { width: 16px; height: 16px; }
+.fav .switch { width: 38px; height: 22px; margin: 0 4px; }
+.fav .switch::after { width: 16px; height: 16px; }
+.fav .switch[aria-checked="true"]::after { transform: translateX(16px); }
+#favEmpty { margin: 0; padding: 22px 12px; text-align: center; color: var(--mute); font-size: 13px; line-height: 1.7; }
+#favEmpty b { color: var(--ink); }
+.fav-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px 0 8px; border-top: 1px solid var(--line); }
+.fav-foot .hint { font-size: 12px; color: var(--mute); }
+.fav-foot .ghost { height: 32px; padding: 0 10px; font-size: 13px; color: var(--brand-ink); }
+#favLiveOn[hidden] { display: none; }
+
 /* 로딩 화면: "나만의 멀티뷰"가 흐려졌다 진해지기를 반복하다가 홈으로 */
 #splash {
   position: fixed; inset: 0; z-index: 100;
@@ -284,7 +327,7 @@ body.chat-off #chat { border-left: 0; }
 /* 노트북보다 좁은 창에서도 깨지지 않게만 */
 @media (max-width: 1100px) {
   :root { --chatw: 300px; }
-  #chatBtn, #addBtn { padding: 0 10px; }
+  #chatBtn, #addBtn, #favBtn { padding: 0 10px; }
   .chip .nm { max-width: 90px; }
 }
 @media (max-width: 860px) {
