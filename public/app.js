@@ -1363,8 +1363,13 @@
     f.referrerPolicy = 'strict-origin-when-cross-origin';
     f.title = PLATFORM[t.item.type].label + ' ' + displayName(t.item);
     if (t.frameKind === 'yt') {
-      // 플레이어가 준비되면 저장된 볼륨을 적용
-      f.addEventListener('load', () => { setTimeout(() => ytCommand(t, 'setVolume', [t.vol]), 1200); });
+      // 플레이어가 준비되면 저장된 볼륨을 적용하고, 오류(퍼가기 금지 영상 등) 소식을 받도록 등록
+      f.addEventListener('load', () => {
+        setTimeout(() => {
+          ytCommand(t, 'setVolume', [t.vol]);
+          if (f.contentWindow) f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: t.key }), 'https://www.youtube.com');
+        }, 1200);
+      });
     }
     t.el.prepend(f);
     t.frame = f;
@@ -1630,6 +1635,20 @@
   }
 
   /* ---------- 소리 ---------- */
+
+  // 오프라인이라 유튜브를 트는 중에 볼 수 없는 영상이 나오면 다음 영상으로
+  window.addEventListener('message', (e) => {
+    if (e.origin !== 'https://www.youtube.com' || typeof e.data !== 'string') return;
+    let d;
+    try { d = JSON.parse(e.data); } catch (err) { return; }
+    if (!d || d.event !== 'onError') return;
+    for (const t of tiles.values()) {
+      if (t.frame && t.frame.contentWindow === e.source && t.alt === 'yt') {
+        t.ytErrors = (t.ytErrors || 0) + 1;
+        if (t.ytErrors <= 5) ytCommand(t, 'nextVideo');
+      }
+    }
+  });
 
   function ytCommand(t, func, args) {
     if (!t.frame || t.frameKind !== 'yt' || !t.frame.contentWindow) return;
