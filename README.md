@@ -1,6 +1,6 @@
 # 나만의 멀티뷰
 
-지금 주소: https://multiview.jnnh2bnhd7.workers.dev
+지금 주소: https://multiview.my-multiview.workers.dev
 
 치지직, SOOP, 유튜브, 트위치, 킥 방송을 한 화면에서 같이 보는 사이트입니다. 노트북 화면 기준으로 만들었어요.
 
