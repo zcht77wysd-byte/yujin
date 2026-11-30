@@ -194,3 +194,16 @@ test('유튜브 채널 최신 영상 (RSS)', async () => {
   const bad = await call('/api/youtube/videos?channel=nope');
   assert.equal(bad.body.error, 'bad_channel');
 });
+
+test('아프리카 인기 생방송: 연령 제한·비밀번호 방송은 빼기', async () => {
+  routes['main_broad_list_api.php'] = () => new Response(JSON.stringify({ broad: [
+    { user_id: 'Devil0108', user_nick: '감스트', broad_title: '오늘 방송', total_view_cnt: '12345', broad_grade: '0', is_password: 'N' },
+    { user_id: 'adult1', user_nick: '19', broad_grade: '19' },
+    { user_id: 'pw1', user_nick: '비번', is_password: 'Y' },
+    { user_id: '../bad', user_nick: 'x' },
+  ] }), { headers: { 'content-type': 'text/html' } });
+  const r = await call('/api/soop-lives');
+  assert.deepEqual(r.body.channels, [
+    { id: 'devil0108', name: '감스트', image: 'https://profile.img.sooplive.com/LOGO/de/devil0108/devil0108.jpg', verified: false, live: true, title: '오늘 방송', viewers: 12345 },
+  ]);
+});

@@ -28,6 +28,7 @@ export default {
       if ((m = p.match(/^\/api\/chzzk\/([0-9a-f]{32})\/chat-token$/))) return json(await chzzkChatToken(m[1]));
       if (p === '/api/chzzk-search') return json(await chzzkSearch(url.searchParams.get('q')), 200, 60);
       if (p === '/api/chzzk-lives') return json(await chzzkLives(), 200, 60);
+      if (p === '/api/soop-lives') return json(await soopLives(), 200, 60);
       if (p === '/api/soop-search') return json(await soopSearch(url.searchParams.get('q')), 200, 60);
       if (p === '/api/chzzk-chat-sse') return chzzkChatSSE(url);
       if ((m = p.match(/^\/api\/soop\/([A-Za-z0-9_]{2,40})$/))) return json(await soopLive(m[1].toLowerCase()), 200, 30);
@@ -234,6 +235,44 @@ export async function soopLive(id) {
     }
   }
   throw lastErr || new Error('soop_unavailable');
+}
+
+// 아프리카(SOOP) 지금 방송 중인 인기 채널 (시청자 많은 순). 연령 제한·비밀번호 방송은 뺌
+export async function soopLives() {
+  const path = '/api/main_broad_list_api.php?selectType=action&selectValue=all&orderType=view_cnt&pageNo=1&lang=ko_KR';
+  let lastErr = null;
+  for (const host of ['https://live.sooplive.co.kr', 'https://live.sooplive.com']) {
+    try {
+      const r = await fetch(host + path, { headers: { 'User-Agent': UA, Accept: 'application/json, text/plain, */*', Referer: 'https://www.sooplive.co.kr/' }, cf: { cacheTtl: 60, cacheEverything: true } });
+      if (!r.ok) { lastErr = `HTTP ${r.status} from ${host}`; continue; }
+      let text = (await r.text()).trim();
+      const m = text.match(/^[\w$.]+\(([\s\S]*)\);?$/); // JSONP로 올 때
+      if (m) text = m[1];
+      const j = JSON.parse(text);
+      const list = (j && (j.broad || (j.data && (j.data.broad || j.data.list)) || j.list)) || [];
+      const channels = [];
+      for (const b of list) {
+        const id = String((b && (b.user_id || b.bj_id)) || '').toLowerCase();
+        if (!RE.soop.test(id)) continue;
+        if (Number(b.broad_grade) >= 19 || b.is_password === 'Y' || b.is_password === true) continue;
+        const viewers = parseInt(b.total_view_cnt != null ? b.total_view_cnt : b.view_cnt, 10);
+        channels.push({
+          id,
+          name: String(b.user_nick || b.bj_nick || id),
+          image: `https://profile.img.sooplive.com/LOGO/${id.slice(0, 2)}/${id}/${id}.jpg`,
+          verified: false,
+          live: true,
+          title: String(b.broad_title || ''),
+          viewers: Number.isFinite(viewers) ? viewers : null,
+        });
+        if (channels.length >= 20) break;
+      }
+      if (channels.length || Array.isArray(list)) return { channels };
+    } catch (e) {
+      lastErr = String((e && e.message) || e);
+    }
+  }
+  throw new Error(lastErr || 'soop lives unavailable');
 }
 
 // 아프리카(SOOP) 방송인 이름 검색

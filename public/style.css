@@ -61,7 +61,9 @@ body.bar-hidden #top { display: none; }
 body.bar-hidden { grid-template-rows: 0 minmax(0, 1fr); }
 .brand { background: transparent; font-weight: 700; font-size: 16px; padding: 0 10px 0 6px; }
 .brand:hover { background: var(--panel-2); }
-.logo { width: 20px; height: 20px; fill: var(--brand); stroke: none; }
+.logo { width: 20px; height: 20px; fill: var(--brand); stroke: none; overflow: visible; }
+/* 로고 안테나: 오른쪽 위 정사각형에서 45도로 위쪽 막대 끝까지 */
+.logo .ant { stroke: var(--brand); stroke-width: 1.7; stroke-linecap: round; fill: none; }
 .right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 body[data-view="home"] .watch-only { display: none !important; }
 

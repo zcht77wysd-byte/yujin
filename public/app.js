@@ -21,6 +21,7 @@
     { type: 'soop', id: 'leesh2148', name: '고전파0' },
   ];
   const MAX_FAVS = 60;
+  const PLAT_NAME = { chzzk: '치지직', soop: '아프리카(SOOP)' };
 
   const ICON = {
     main: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
@@ -916,11 +917,11 @@
     const first = $('#favList .go');
     if (first) first.focus();
   }
-  // 왼쪽 위 로고 바로 밑에서 펼쳐지게. 창 크기가 바뀌어도 화면 밖으로 나가지 않게.
+  // 왼쪽 위 목록 버튼 바로 밑에서 펼쳐지게. 창 크기가 바뀌어도 화면 밖으로 나가지 않게.
   function placeFav() {
     const pop = $('#favPop');
     if (pop.hidden) return;
-    const r = $('#homeBtn').getBoundingClientRect();
+    const r = $('#favBtn').getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.left)) + 'px';
   }
   window.addEventListener('resize', placeFav);
@@ -1078,6 +1079,7 @@
       if (first) first.focus();
     }
     function clearResults() {
+      resKind = null;
       results.hidden = true;
       unfold.hidden = true;
       results.replaceChildren();
@@ -1105,8 +1107,9 @@
     // 채널 이름 검색. plat: 'chzzk' 또는 'soop'(아프리카)
     async function search(q, plat) {
       const p = plat || prefs.plat;
-      const label = p === 'soop' ? '아프리카(SOOP)' : '치지직';
+      const label = PLAT_NAME[p === 'soop' ? 'soop' : 'chzzk'];
       const body = frame(`${label} '${q}' 검색 결과`);
+      resKind = 'search';
       msg(body, `${label}에서 찾는 중…`);
       const r = await api(`/api/${p === 'soop' ? 'soop' : 'chzzk'}-search?q=${encodeURIComponent(q)}`);
       if (!body.isConnected) return;
@@ -1116,14 +1119,20 @@
       showHits(body, list, `${label}에서 찾은 채널이 없어요.`);
     }
 
-    // 지금 방송 중인 인기 치지직 채널
+    // 지금 방송 중인 인기 채널 (위에서 고른 치지직 / 아프리카)
+    let resKind = null;
     async function popular() {
-      const body = frame('지금 방송 중인 인기 치지직 채널');
-      msg(body, '지금 방송 중인 채널을 불러오는 중…');
-      const r = await api('/api/chzzk-lives');
+      const p = prefs.plat;
+      const label = PLAT_NAME[p];
+      const body = frame(`지금 방송 중인 인기 ${label} 채널`);
+      resKind = 'popular';
+      msg(body, `${label}에서 방송 중인 채널을 불러오는 중…`);
+      const r = await api(p === 'soop' ? '/api/soop-lives' : '/api/chzzk-lives');
       if (!body.isConnected) return;
       if (r.noBackend) return msg(body, '인기 방송 목록은 서버가 있어야 돼요.');
-      showHits(body, (r.ok && r.data && r.data.channels) || [], '지금 불러올 수 있는 방송이 없어요.');
+      if (!r.ok) return msg(body, `${label} 인기 방송 목록을 잠시 불러오지 못했어요.`);
+      const list = ((r.data && r.data.channels) || []).map((ch) => ({ ...ch, type: p }));
+      showHits(body, list, '지금 불러올 수 있는 방송이 없어요.');
     }
 
     function showHits(body, list, emptyMsg) {
@@ -1190,7 +1199,8 @@
         savePrefs();
         syncPlats();
         const text = input.value.trim();
-        if (text && !/[./:@]/.test(text) && !parseStream(text)) search(text);
+        if (resKind === 'popular' && !results.hidden) popular();
+        else if (text && !/[./:@]/.test(text) && !parseStream(text)) search(text);
         else input.focus();
       });
     }
@@ -1200,6 +1210,7 @@
 
   function syncPlats() {
     for (const b of document.querySelectorAll('.plats button')) b.setAttribute('aria-pressed', String(b.dataset.plat === prefs.plat));
+    for (const b of document.querySelectorAll('.addbox .popular:not(.unfold)')) b.textContent = `지금 방송 중인 인기 ${PLAT_NAME[prefs.plat]} 채널 보기`;
   }
 
   const homeAdd = makeAddBox($('#homeAdd'));
