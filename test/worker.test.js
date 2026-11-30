@@ -33,7 +33,7 @@ test('치지직 방송 중: HLS 주소와 이름', async () => {
   });
   const r = await call(`/api/chzzk/${ID}`);
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { live: true, name: '운타라', title: '오늘 방송', adult: false, viewers: 1234, hls: 'https://hls.example/x.m3u8' });
+  assert.deepEqual(r.body, { live: true, name: '운타라', title: '오늘 방송', adult: false, viewers: 1234, hls: 'https://hls.example/x.m3u8', status: 'OPEN', playback: true });
   assert.match(calls[0].init.headers['User-Agent'], /Mozilla/);
 });
 

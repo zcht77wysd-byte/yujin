@@ -63,12 +63,12 @@ async function getText(url) {
 
 async function chzzkDetail(id) {
   const j = await getJson(`https://api.chzzk.naver.com/service/v3/channels/${id}/live-detail`, { cf: { cacheTtl: 10, cacheEverything: true } });
-  return (j && j.content) || null;
+  return { c: (j && j.content) || null, code: j && j.code, message: (j && j.message) || null };
 }
 
 export async function chzzkLive(id) {
-  const c = await chzzkDetail(id);
-  if (!c) return { live: false, name: null, title: null, hls: null };
+  const { c, code, message } = await chzzkDetail(id);
+  if (!c) return { live: false, name: null, title: null, hls: null, status: null, code: code != null ? code : null, message };
   let hls = null;
   try {
     const pb = JSON.parse(c.livePlaybackJson || 'null');
@@ -85,11 +85,13 @@ export async function chzzkLive(id) {
     adult: !!c.adult,
     viewers: c.concurrentUserCount != null ? c.concurrentUserCount : null,
     hls,
+    status: c.status || null,
+    playback: !!c.livePlaybackJson,
   };
 }
 
 export async function chzzkChatToken(id) {
-  const c = await chzzkDetail(id);
+  const { c } = await chzzkDetail(id);
   const cid = c && c.chatChannelId;
   if (!cid || !RE.chatCid.test(cid)) return { error: 'no_chat' };
   const j = await getJson(`https://comm-api.game.naver.com/nng_main/v1/chats/access-token?channelId=${encodeURIComponent(cid)}&chatType=STREAMING`);
