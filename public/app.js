@@ -46,6 +46,12 @@
   const active = () => S.channels.filter((c) => c.on);
   const canVolume = (type) => type === 'chzzk' || type === 'yt' || type === 'ytc' || type === 'yth';
   const isYT = (type) => type === 'yt' || type === 'ytc' || type === 'yth';
+  // 계정(로그인) 상태. 아래 저장 함수들이 쓰니까 먼저 선언해 둬요. 자세한 건 '계정' 부분에.
+  let account = null; // { username, email }
+  let applyingRemote = false; // 계정에서 받은 데이터를 적용하는 중이면 다시 올리지 않게
+  let syncTimer = 0;
+  let lastPushed = null;
+  let syncState = { u: null, at: 0, dirty: false };
   let prefs = loadPrefs();
   // 즐겨찾기 기록이 아직 없으면 지금 상태(처음 온 사람은 빈 목록)를 바로 저장해서, 다음에 열어도 똑같이 보이게
   try { const raw = JSON.parse(localStorage.getItem(PREFS) || '{}'); if (!Array.isArray(raw.favs)) savePrefs(); } catch (e) { savePrefs(); }
@@ -95,6 +101,7 @@
   }
   function savePrefs() {
     try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch (e) { /* 저장 불가 */ }
+    markDirty();
   }
 
   /* ---------- 주소 ---------- */
@@ -235,6 +242,7 @@
 
   function store(snap) {
     try { localStorage.setItem(STORE, JSON.stringify(snap)); } catch (e) { /* 저장 불가 */ }
+    markDirty();
   }
 
   // 상태를 바꾸고 기록에 남깁니다. push=false면 지금 기록을 덮어씁니다(이름 갱신 같은 작은 변화).
@@ -1957,9 +1965,500 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
   }
 
+  /* ---------- 계정: 로그인 · 회원가입 · 메일 인증 · 내 방송을 계정에 저장 ---------- */
+
+  // 로그인하면 내 방송(화면 구성)·즐겨찾기·다시보기 설정·음량을 계정에 올려 두고,
+  // 다른 컴퓨터에서 로그인하면 그대로 내려받아요. 바뀔 때마다 1.5초 뒤에 저장.
+  const SYNC = 'multiview:sync';
+  let acctOff = false; // 서버에 계정 기능이 없으면 버튼을 숨겨요
+  let mailOn = true;
+  let syncNote = '';
+
+  function loadSync() {
+    try {
+      const o = JSON.parse(localStorage.getItem(SYNC) || '{}');
+      return { u: typeof o.u === 'string' ? o.u : null, at: Number(o.at) || 0, dirty: !!o.dirty };
+    } catch (e) {
+      return { u: null, at: 0, dirty: false };
+    }
+  }
+  function saveSync() {
+    try { localStorage.setItem(SYNC, JSON.stringify(syncState)); } catch (e) { /* 저장 불가 */ }
+  }
+  function cleanVol(o) {
+    const out = {};
+    if (!o || typeof o !== 'object') return out;
+    for (const k of Object.keys(o).slice(0, 100)) {
+      const v = Number(o[k]);
+      if (Number.isFinite(v) && v >= 0 && v <= 100) out[k] = v;
+    }
+    return out;
+  }
+  function localData() {
+    const st = snapshot();
+    return {
+      v: 1,
+      st: { channels: st.channels, main: st.main, share: st.share, chat: st.chat, chatKey: st.chatKey },
+      prefs: { favs: prefs.favs, alt: prefs.alt, plat: prefs.plat, vol: prefs.vol },
+    };
+  }
+
+  // 이 브라우저에서 뭔가 바뀌면(로그인 중일 때만) 잠깐 뒤에 계정에 올려요.
+  function markDirty() {
+    if (!account || applyingRemote) return;
+    if (!syncState.dirty) { syncState.dirty = true; saveSync(); }
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => pushData(), 1500);
+  }
+
+  async function pushData(keepalive = false) {
+    clearTimeout(syncTimer);
+    if (!account) return;
+    const data = localData();
+    const sig = JSON.stringify(data);
+    if (sig === lastPushed) {
+      if (syncState.dirty) { syncState.dirty = false; saveSync(); }
+      return;
+    }
+    setSyncNote('저장하는 중…');
+    try {
+      const r = await acctApi('/api/me/data', 'PUT', { data }, keepalive);
+      lastPushed = sig;
+      syncState = { u: account.username, at: r.updated, dirty: false };
+      saveSync();
+      setSyncNote(null);
+    } catch (e) {
+      if (e.code === 'login_needed') { signedOut('expired'); return; }
+      setSyncNote('저장하지 못했어요. 잠시 뒤에 다시 해 볼게요');
+      syncTimer = setTimeout(() => pushData(), 15000);
+    }
+  }
+
+  // 계정에 저장돼 있던 데이터를 이 화면에 그대로 적용
+  function applyRemote(data) {
+    if (!data || typeof data !== 'object') return;
+    applyingRemote = true;
+    try {
+      const p = data.prefs || {};
+      prefs.favs = cleanFavs(Array.isArray(p.favs) ? p.favs : []);
+      prefs.alt = cleanAlt(p.alt);
+      prefs.plat = p.plat === 'soop' ? 'soop' : 'chzzk';
+      prefs.vol = cleanVol(p.vol);
+      savePrefs();
+      const view = S.view;
+      commit(() => { applySnapshot({ ...(data.st || {}), view }); }, false);
+      syncPlats();
+      if (!$('#favPop').hidden) renderFavs();
+    } finally {
+      applyingRemote = false;
+    }
+    lastPushed = JSON.stringify(localData());
+  }
+
+  function signedIn(r, how) {
+    account = { username: r.user.username, email: r.user.email };
+    const mine = syncState.u === account.username;
+    if (how === 'boot' && mine) {
+      // 새로고침: 이 브라우저에서 아직 못 올린 게 있으면 올리고, 다른 곳에서 바뀌었으면 받아요
+      if (syncState.dirty) pushData();
+      else if (r.data && r.updated > syncState.at) {
+        applyRemote(r.data);
+        syncState.at = r.updated;
+        saveSync();
+      } else lastPushed = r.data ? JSON.stringify(localData()) : null;
+    } else if (r.data) {
+      // 이 브라우저에서 처음 로그인: 계정에 저장된 목록으로 바꿔요
+      applyRemote(r.data);
+      syncState = { u: account.username, at: r.updated, dirty: false };
+      saveSync();
+      if (how !== 'boot') toast(`${account.username}님, 계정에 저장된 내 방송을 불러왔어요`);
+    } else {
+      // 계정에 아직 아무것도 없으면 지금 이 브라우저의 목록을 계정에 저장
+      syncState = { u: account.username, at: 0, dirty: true };
+      saveSync();
+      pushData();
+      if (how === 'signup') toast('가입을 마쳤어요. 이제 내 방송이 계정에 저장돼요');
+      else if (how !== 'boot') toast(S.channels.length || prefs.favs.length ? '지금 목록을 계정에 저장했어요' : `${account.username}님, 반가워요`);
+    }
+    if (how === 'reset') toast('비밀번호를 바꾸고 로그인했어요');
+    renderAcct();
+  }
+
+  // how: 'logout'(목록도 비움) | 'expired'(로그인 만료) | 'deleted'(탈퇴)
+  function signedOut(how) {
+    account = null;
+    clearTimeout(syncTimer);
+    syncState = { u: null, at: 0, dirty: false };
+    saveSync();
+    lastPushed = null;
+    closeAcct();
+    if (how === 'logout') {
+      // 함께 쓰는 컴퓨터일 수 있으니 이 브라우저의 내 방송·즐겨찾기는 비워요(계정에는 그대로)
+      prefs.favs = [];
+      prefs.alt = {};
+      prefs.vol = {};
+      savePrefs();
+      commit(() => { applySnapshot({ view: 'home', channels: [] }); });
+      toast('로그아웃했어요. 이 브라우저의 목록은 비웠어요');
+    } else if (how === 'deleted') {
+      toast('탈퇴했어요. 계정과 계정에 저장된 목록을 지웠어요');
+    } else {
+      toast('로그인 시간이 끝났어요. 다시 로그인해 주세요');
+    }
+    renderAcct();
+  }
+
+  async function logout() {
+    if (syncState.dirty) await pushData();
+    try { await acctApi('/api/auth/logout', 'POST', {}); } catch (e) { /* 그래도 이 브라우저에선 로그아웃 */ }
+    signedOut('logout');
+  }
+
+  async function initAccount() {
+    syncState = loadSync();
+    renderAcct();
+    if (!isWeb) return;
+    let r;
+    try {
+      r = await acctApi('/api/auth/me');
+    } catch (e) {
+      if (e.code !== 'network') { acctOff = true; renderAcct(); }
+      return;
+    }
+    mailOn = r.mail !== false;
+    if (r.user) signedIn(r, 'boot');
+    else if (syncState.u) { syncState = { u: null, at: 0, dirty: false }; saveSync(); }
+  }
+  window.addEventListener('pagehide', () => { if (account && syncState.dirty) pushData(true); });
+
+  async function acctApi(path, method = 'GET', data, keepalive = false) {
+    let r;
+    try {
+      r = await fetch(path, {
+        method,
+        credentials: 'same-origin',
+        keepalive,
+        headers: data !== undefined ? { 'content-type': 'application/json' } : undefined,
+        body: data !== undefined ? JSON.stringify(data) : undefined,
+      });
+    } catch (e) {
+      throw Object.assign(new Error('network'), { code: 'network', info: {} });
+    }
+    let j = {};
+    try { j = await r.json(); } catch (e) { j = {}; }
+    if (!r.ok) throw Object.assign(new Error(j.error || 'http'), { code: j.error || 'http_' + r.status, status: r.status, info: j });
+    return j;
+  }
+
+  // 비밀번호는 이 브라우저에서 PBKDF2로 20만 번 늘린 값만 서버로 보내요. 원래 비밀번호는 서버에 가지 않아요.
+  async function stretch(username, pw) {
+    const te = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode('nmv-account-v1:' + username), iterations: 200000 }, key, 256);
+    return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function errText(e) {
+    const i = (e && e.info) || {};
+    const min = (s) => Math.max(1, Math.ceil((s || 60) / 60));
+    switch (e && e.code) {
+      case 'network': return '서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.';
+      case 'bad_username': return '아이디는 영어 소문자·숫자·밑줄(_)로 4–20자예요.';
+      case 'bad_email': return '메일 주소를 다시 확인해 주세요.';
+      case 'username_taken': return '이미 쓰는 아이디예요. 다른 아이디를 골라 주세요.';
+      case 'email_taken': return '이미 가입된 메일이에요. 로그인하거나 비밀번호 찾기를 써 주세요.';
+      case 'bad_login': return '아이디나 비밀번호가 맞지 않아요.';
+      case 'locked': return `여러 번 틀려서 잠시 막아 뒀어요. ${min(i.wait)}분 뒤에 다시 해 주세요.`;
+      case 'bad_code': return i.left ? `코드가 맞지 않아요. ${i.left}번 더 넣어 볼 수 있어요.` : '6자리 숫자 코드를 넣어 주세요.';
+      case 'code_expired': return '코드 시간(10분)이 지났어요. "코드 다시 보내기"를 눌러 주세요.';
+      case 'too_many_tries': return '여러 번 틀렸어요. "코드 다시 보내기"로 새 코드를 받아 주세요.';
+      case 'no_code': return '받은 코드가 없어요. "코드 다시 보내기"를 눌러 주세요.';
+      case 'mail_wait': return `메일은 1분에 한 번 보낼 수 있어요. ${i.wait || 60}초 뒤에 다시 해 주세요.`;
+      case 'mail_hour': return `이 메일로 너무 자주 보냈어요. ${min(i.wait)}분 뒤에 다시 해 주세요.`;
+      case 'mail_day': return '오늘 보낼 수 있는 메일을 다 썼어요. 내일 다시 해 주세요.';
+      case 'mail_off': return '메일 보내기가 아직 설정되지 않아서 지금은 가입하거나 비밀번호를 찾을 수 없어요.';
+      case 'mail_failed': return '메일을 보내지 못했어요. 잠시 뒤에 다시 해 주세요.';
+      case 'already_verified': return '이미 인증을 마친 계정이에요. 로그인해 주세요.';
+      case 'bad_pw': return '비밀번호가 맞지 않아요.';
+      case 'slow_down': return `요청이 너무 많아요. ${min(i.wait)}분 뒤에 다시 해 주세요.`;
+      case 'db_off': return '계정 저장소가 아직 준비되지 않았어요. 잠시 뒤에 다시 해 주세요.';
+      case 'login_needed': return '로그인 시간이 끝났어요. 다시 로그인해 주세요.';
+      default: return '잠시 문제가 생겼어요. 다시 해 주세요.';
+    }
+  }
+
+  /* 계정 버튼 · 내 계정 창 */
+
+  function renderAcct() {
+    const b = $('#acctBtn');
+    b.hidden = !isWeb || acctOff;
+    b.classList.toggle('in', !!account);
+    $('#acctName').textContent = account ? account.username : '로그인';
+    b.title = account ? `${account.username} · 내 계정` : '로그인 · 회원가입';
+    b.setAttribute('aria-label', account ? `내 계정: ${account.username}` : '로그인');
+    if (!account) closeAcct();
+  }
+  function setSyncNote(t) {
+    if (t !== undefined) syncNote = t;
+    const el = $('#acctSync');
+    if (syncNote) el.textContent = syncNote;
+    else if (syncState.at) el.textContent = '계정에 저장됨 · ' + new Date(syncState.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    else el.textContent = '';
+  }
+  function openAcct() {
+    closePop();
+    closeFav();
+    $('#acctTitle').textContent = account.username;
+    $('#acctMail').textContent = account.email;
+    setSyncNote();
+    $('#acctPop').hidden = false;
+    $('#acctBtn').setAttribute('aria-expanded', 'true');
+    $('#acctOut').focus();
+  }
+  function closeAcct() {
+    const pop = $('#acctPop');
+    if (pop.hidden) return;
+    pop.hidden = true;
+    $('#acctBtn').setAttribute('aria-expanded', 'false');
+  }
+  $('#acctBtn').addEventListener('click', () => {
+    if (account) ($('#acctPop').hidden ? openAcct() : closeAcct());
+    else showAuth('login');
+  });
+  document.addEventListener('pointerdown', (e) => {
+    const pop = $('#acctPop');
+    if (!pop.hidden && !pop.contains(e.target) && !$('#acctBtn').contains(e.target)) closeAcct();
+  });
+  $('#acctOut').addEventListener('click', logout);
+  $('#acctDel').addEventListener('click', () => { closeAcct(); showAuth('del'); });
+
+  /* 로그인 · 회원가입 창 */
+
+  const auth = { view: 'login', username: '', email: '', mask: '', until: 0, timer: 0, busy: false };
+  const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fld = (name, label, type, ac, attrs = '', hint = '') => `
+      <div class="fld"><label for="af_${name}">${label}</label><input id="af_${name}" name="${name}" type="${type}" autocomplete="${ac}" ${attrs}>${hint ? `<small>${hint}</small>` : ''}</div>`;
+  const idAttrs = () => `value="${escHtml(auth.username)}" autocapitalize="none" spellcheck="false" maxlength="20"`;
+  const VIEWS = {
+    login: () => `
+      <h2 id="authTitle">로그인</h2>
+      <p class="auth-sub">로그인하면 내 방송·즐겨찾기·다시보기 설정이 계정에 저장돼서, 다른 컴퓨터에서도 그대로 이어서 볼 수 있어요.</p>
+      ${fld('username', '아이디', 'text', 'username', idAttrs())}
+      ${fld('pw', '비밀번호', 'password', 'current-password')}
+      <p class="auth-msg" aria-live="polite"></p>
+      <button type="submit" class="primary wide">로그인</button>
+      <div class="auth-links"><button type="button" class="link" data-go="forgot">비밀번호를 잊었어요</button><button type="button" class="link strong" data-go="signup">회원가입</button></div>`,
+    signup: () => `
+      <h2 id="authTitle">회원가입</h2>
+      <p class="auth-sub">가입하면 메일로 6자리 인증 코드를 보내 드려요.</p>
+      ${fld('username', '아이디', 'text', 'username', idAttrs(), '영어 소문자·숫자·밑줄(_) 4–20자')}
+      ${fld('email', '메일', 'email', 'email', `value="${escHtml(auth.email)}" spellcheck="false" maxlength="254"`, '가입 인증과 비밀번호 찾기에만 써요')}
+      ${fld('pw', '비밀번호', 'password', 'new-password', '', '8자 이상')}
+      ${fld('pw2', '비밀번호 확인', 'password', 'new-password')}
+      <p class="auth-msg" aria-live="polite"></p>
+      <button type="submit" class="primary wide">인증 메일 받기</button>
+      <div class="auth-links"><span>이미 계정이 있나요?</span><button type="button" class="link strong" data-go="login">로그인</button></div>`,
+    verify: () => `
+      <h2 id="authTitle">메일 인증</h2>
+      <p class="auth-sub"><b>${escHtml(auth.mask)}</b> 메일로 보낸 6자리 코드를 넣어 주세요. 코드는 10분 동안 쓸 수 있어요.</p>
+      ${fld('code', '인증 코드', 'text', 'one-time-code', 'class="code" inputmode="numeric" maxlength="6" spellcheck="false"')}
+      <p class="auth-msg" aria-live="polite"></p>
+      <button type="submit" class="primary wide">인증하고 시작하기</button>
+      <div class="auth-links"><span>메일이 안 보이면 스팸함도 봐 주세요.</span><button type="button" class="link" data-act="resend">코드 다시 보내기</button></div>`,
+    forgot: () => `
+      <h2 id="authTitle">비밀번호 찾기</h2>
+      <p class="auth-sub">가입할 때 쓴 메일을 넣으면 아이디와 비밀번호 재설정 코드를 보내 드려요.</p>
+      ${fld('email', '메일', 'email', 'email', `value="${escHtml(auth.email)}" spellcheck="false" maxlength="254"`)}
+      <p class="auth-msg" aria-live="polite"></p>
+      <button type="submit" class="primary wide">코드 받기</button>
+      <div class="auth-links"><button type="button" class="link" data-go="login">로그인으로 돌아가기</button></div>`,
+    reset: () => `
+      <h2 id="authTitle">새 비밀번호</h2>
+      <p class="auth-sub"><b>${escHtml(auth.mask)}</b> 메일로 보낸 6자리 코드와 새 비밀번호를 넣어 주세요. 메일에 아이디도 적혀 있어요.</p>
+      ${fld('code', '재설정 코드', 'text', 'one-time-code', 'class="code" inputmode="numeric" maxlength="6" spellcheck="false"')}
+      ${fld('pw', '새 비밀번호', 'password', 'new-password', '', '8자 이상')}
+      ${fld('pw2', '새 비밀번호 확인', 'password', 'new-password')}
+      <p class="auth-msg" aria-live="polite"></p>
+      <button type="submit" class="primary wide">비밀번호 바꾸고 로그인</button>
+      <div class="auth-links"><button type="button" class="link" data-go="login">로그인으로 돌아가기</button><button type="button" class="link" data-act="resend">코드 다시 보내기</button></div>`,
+    del: () => `
+      <h2 id="authTitle">회원 탈퇴</h2>
+      <p class="auth-sub"><b>${escHtml(account ? account.username : '')}</b> 계정과 계정에 저장된 내 방송·즐겨찾기를 지워요. 되돌릴 수 없어요. 이 브라우저에 보이는 목록은 그대로 남아요.</p>
+      ${fld('pw', '비밀번호 확인', 'password', 'current-password')}
+      <p class="auth-msg" aria-live="polite"></p>
+      <button type="submit" class="danger wide">탈퇴하기</button>
+      <div class="auth-links"><button type="button" class="link" data-act="close">그만두기</button></div>`,
+  };
+
+  function showAuth(view, msg, kind) {
+    const dlg = $('#authDlg');
+    auth.view = view;
+    $('#authForm').innerHTML = VIEWS[view]();
+    if (msg) say(msg, kind);
+    else if ((view === 'signup' || view === 'forgot') && !mailOn) say(errText({ code: 'mail_off' }));
+    updResend();
+    if (!dlg.open) dlg.showModal();
+    const ins = [...$('#authForm').querySelectorAll('input')];
+    const first = ins.find((x) => !x.value) || ins[0];
+    if (first) first.focus();
+  }
+  function closeAuth() {
+    const dlg = $('#authDlg');
+    if (dlg.open) dlg.close();
+  }
+  function say(msg, kind = 'err') {
+    const el = $('#authForm .auth-msg');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.dataset.kind = kind;
+  }
+  function startCool(sec = 60) {
+    auth.until = Date.now() + sec * 1000;
+    updResend();
+  }
+  function updResend() {
+    clearTimeout(auth.timer);
+    const b = $('#authForm [data-act="resend"]');
+    if (!b) return;
+    const left = Math.ceil((auth.until - Date.now()) / 1000);
+    b.disabled = left > 0;
+    b.textContent = left > 0 ? `코드 다시 보내기 (${left}초)` : '코드 다시 보내기';
+    if (left > 0) auth.timer = setTimeout(updResend, 1000);
+  }
+
+  const ID_RE = /^[a-z0-9_]{4,20}$/;
+  const MAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+  async function onAuthSubmit(f) {
+    const v = (k) => (f.elements[k] ? String(f.elements[k].value) : '');
+    const view = auth.view;
+    if (view === 'login') {
+      const username = v('username').trim().toLowerCase();
+      auth.username = username;
+      if (!ID_RE.test(username)) return say('아이디를 확인해 주세요. 영어 소문자·숫자·밑줄(_) 4–20자예요.');
+      if (!v('pw')) return say('비밀번호를 넣어 주세요.');
+      try {
+        const r = await acctApi('/api/auth/login', 'POST', { username, pw: await stretch(username, v('pw')) });
+        closeAuth();
+        signedIn(r, 'login');
+      } catch (e) {
+        if (e.code !== 'not_verified') throw e;
+        auth.mask = e.info.email;
+        if (e.info.sent) startCool();
+        showAuth('verify', e.info.sent ? '아직 메일 인증을 안 했어요. 새 코드를 보냈어요.' : '아직 메일 인증을 안 했어요. 받은 코드를 넣거나 "코드 다시 보내기"를 눌러 주세요.', 'ok');
+      }
+    } else if (view === 'signup') {
+      const username = v('username').trim().toLowerCase();
+      const email = v('email').trim().toLowerCase();
+      auth.username = username;
+      auth.email = email;
+      if (!ID_RE.test(username)) return say(errText({ code: 'bad_username' }));
+      if (!MAIL_RE.test(email)) return say(errText({ code: 'bad_email' }));
+      if (v('pw').length < 8) return say('비밀번호는 8자 이상으로 해 주세요.');
+      if (v('pw') !== v('pw2')) return say('비밀번호 확인이 맞지 않아요.');
+      const r = await acctApi('/api/auth/signup', 'POST', { username, email, pw: await stretch(username, v('pw')) });
+      auth.mask = r.email;
+      startCool();
+      showAuth('verify', '인증 메일을 보냈어요.', 'ok');
+    } else if (view === 'verify') {
+      const code = v('code').replace(/\D/g, '');
+      if (code.length !== 6) return say('메일로 받은 6자리 숫자 코드를 넣어 주세요.');
+      const r = await acctApi('/api/auth/verify', 'POST', { username: auth.username, code });
+      closeAuth();
+      signedIn(r, 'signup');
+    } else if (view === 'forgot') {
+      const email = v('email').trim().toLowerCase();
+      auth.email = email;
+      if (!MAIL_RE.test(email)) return say(errText({ code: 'bad_email' }));
+      const r = await acctApi('/api/auth/forgot', 'POST', { email });
+      auth.mask = r.email;
+      startCool();
+      showAuth('reset', '가입된 메일이면 코드를 보냈어요.', 'ok');
+    } else if (view === 'reset') {
+      const code = v('code').replace(/\D/g, '');
+      if (code.length !== 6) return say('메일로 받은 6자리 숫자 코드를 넣어 주세요.');
+      if (v('pw').length < 8) return say('비밀번호는 8자 이상으로 해 주세요.');
+      if (v('pw') !== v('pw2')) return say('비밀번호 확인이 맞지 않아요.');
+      const c = await acctApi('/api/auth/reset-check', 'POST', { email: auth.email, code });
+      auth.username = c.username;
+      const r = await acctApi('/api/auth/reset', 'POST', { email: auth.email, code, pw: await stretch(c.username, v('pw')) });
+      closeAuth();
+      signedIn(r, 'reset');
+    } else if (view === 'del') {
+      if (!account) return closeAuth();
+      if (!v('pw')) return say('비밀번호를 넣어 주세요.');
+      await acctApi('/api/auth/delete', 'POST', { pw: await stretch(account.username, v('pw')) });
+      closeAuth();
+      signedOut('deleted');
+    }
+  }
+
+  $('#authForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (auth.busy) return;
+    auth.busy = true;
+    const btn = e.target.querySelector('[type="submit"]');
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '잠시만요…';
+    say('');
+    try {
+      await onAuthSubmit(e.target);
+    } catch (err) {
+      if (err.code === 'already_verified') showAuth('login', errText(err), 'ok');
+      else {
+        if (err.code === 'mail_wait') startCool(err.info.wait);
+        say(errText(err));
+      }
+    } finally {
+      auth.busy = false;
+      if (btn.isConnected) { btn.disabled = false; btn.textContent = label; }
+    }
+  });
+
+  $('#authForm').addEventListener('click', async (e) => {
+    const b = e.target instanceof Element ? e.target.closest('button[type="button"]') : null;
+    if (!b) return;
+    if (b.dataset.go) {
+      // 화면을 바꿔도 이미 쓴 아이디·메일은 그대로
+      const f = $('#authForm');
+      if (f.elements.username) auth.username = f.elements.username.value.trim().toLowerCase();
+      if (f.elements.email) auth.email = f.elements.email.value.trim();
+      showAuth(b.dataset.go);
+    } else if (b.dataset.act === 'close') {
+      closeAuth();
+    } else if (b.dataset.act === 'resend' && !auth.busy) {
+      auth.busy = true;
+      try {
+        if (auth.view === 'verify') auth.mask = (await acctApi('/api/auth/resend', 'POST', { username: auth.username })).email;
+        else await acctApi('/api/auth/forgot', 'POST', { email: auth.email });
+        startCool();
+        say('새 코드를 보냈어요. 이전 코드는 이제 쓸 수 없어요.', 'ok');
+      } catch (err) {
+        if (err.code === 'mail_wait') startCool(err.info.wait);
+        if (err.code === 'already_verified') showAuth('login', errText(err), 'ok');
+        else say(errText(err));
+      } finally {
+        auth.busy = false;
+      }
+    }
+  });
+  $('#authClose').addEventListener('click', closeAuth);
+  // 창 바깥(어두운 곳)을 눌렀다 떼면 닫기
+  let downOnBackdrop = false;
+  $('#authDlg').addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === e.currentTarget; });
+  $('#authDlg').addEventListener('click', (e) => { if (downOnBackdrop && e.target === e.currentTarget) closeAuth(); downOnBackdrop = false; });
+  $('#authDlg').addEventListener('close', () => {
+    clearTimeout(auth.timer);
+    $('#authForm').replaceChildren();
+    if (!$('#acctBtn').hidden) $('#acctBtn').focus();
+  });
+
   document.addEventListener('keydown', (e) => {
+    if ($('#authDlg').open) return; // 로그인 창은 창이 알아서(Esc로 닫힘)
     const typing = e.target instanceof Element && e.target.matches('input, textarea');
     if (e.key === 'Escape') {
+      if (!$('#acctPop').hidden) { closeAcct(); $('#acctBtn').focus(); return; }
       if (!$('#favPop').hidden) { closeFav(); $('#favBtn').focus(); return; }
       if (!$('#addPop').hidden) { closePop(); return; }
       if (typing) { e.target.blur(); return; }
@@ -2028,4 +2527,5 @@
   }
 
   boot();
+  initAccount();
 }

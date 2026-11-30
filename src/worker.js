@@ -3,7 +3,10 @@
  * - /api/... 는 아래에서 처리하고, 나머지 주소는 public/ 폴더의 파일을 그대로 돌려줍니다.
  * - 브라우저가 치지직·SOOP·유튜브 API를 직접 부르면 CORS에 막히므로 여기서 대신 불러 줍니다.
  * - 영상 자체는 여기를 거치지 않고 각 시청자의 브라우저가 플랫폼에서 직접 받습니다.
+ * - /api/auth/…, /api/me/… 는 계정(회원가입·로그인)으로 src/auth.js 가 맡습니다.
  */
+
+import { handleAuth } from './auth.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
 
@@ -20,6 +23,8 @@ export default {
     const url = new URL(req.url);
     const p = url.pathname;
     if (!p.startsWith('/api/')) return env.ASSETS.fetch(req);
+    // 회원가입·로그인과 계정에 저장한 데이터 (src/auth.js)
+    if (p.startsWith('/api/auth/') || p.startsWith('/api/me/')) return handleAuth(req, env, url);
 
     try {
       let m;

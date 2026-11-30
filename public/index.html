@@ -51,6 +51,9 @@
     <button type="button" id="fsBtn" class="icon watch-only" title="전체화면 (F)" aria-label="전체화면">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
     </button>
+    <button type="button" id="acctBtn" class="ghost" aria-haspopup="dialog" aria-expanded="false" title="로그인 · 회원가입" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.7 4.2-5.6 7.5-5.6s6.1 1.9 7.5 5.6"/></svg><span id="acctName">로그인</span>
+    </button>
   </div>
 </header>
 
@@ -137,6 +140,33 @@
     <button type="button" id="favLiveOn" class="ghost">방송 중인 것 모두 켜기</button>
   </div>
 </div>
+
+<!-- 내 계정 (로그인했을 때) -->
+<div id="acctPop" role="dialog" aria-labelledby="acctTitle" hidden>
+  <div class="acct-head">
+    <span class="acct-av" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.7 4.2-5.6 7.5-5.6s6.1 1.9 7.5 5.6"/></svg></span>
+    <div>
+      <h2 id="acctTitle"></h2>
+      <p id="acctMail"></p>
+    </div>
+  </div>
+  <p class="acct-note">내 방송·즐겨찾기·다시보기 설정이 이 계정에 저장돼요. 다른 컴퓨터에서 로그인해도 그대로 보여요.</p>
+  <p id="acctSync" class="acct-sync" role="status"></p>
+  <div class="acct-foot">
+    <button type="button" id="acctDel" class="ghost sm">회원 탈퇴</button>
+    <button type="button" id="acctOut" class="primary">로그아웃</button>
+  </div>
+</div>
+
+<!-- 로그인 · 회원가입 · 메일 인증 · 비밀번호 찾기 -->
+<dialog id="authDlg" aria-labelledby="authTitle">
+  <div class="auth-in">
+    <button type="button" id="authClose" class="icon sm" aria-label="닫기" title="닫기 (Esc)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <form id="authForm" novalidate></form>
+  </div>
+</dialog>
 
 <div id="toast" role="status" aria-live="polite"></div>
 

@@ -372,6 +372,68 @@ body.chat-off #chat { border-left: 0; }
 .fav-foot .ghost { height: 32px; padding: 0 10px; font-size: 13px; color: var(--brand-ink); }
 #favLiveOn[hidden] { display: none; }
 
+/* 계정 버튼 */
+#acctBtn { flex: none; color: var(--ink); border: 1px solid var(--line); height: 36px; padding: 0 12px 0 10px; }
+#acctBtn[hidden] { display: none; }
+#acctBtn.in { border-color: var(--brand); }
+#acctBtn.in svg { color: var(--brand-ink); }
+#acctBtn[aria-expanded="true"] { background: var(--panel-2); }
+#acctName { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+body[data-view="watch"] #acctBtn { width: 38px; padding: 0; border: 0; }
+body[data-view="watch"] #acctName { display: none; }
+
+/* 내 계정 창 */
+#acctPop {
+  position: fixed; z-index: 50; top: 58px; right: 10px; width: min(320px, calc(100vw - 20px));
+  padding: 16px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--brand);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .7);
+}
+#acctPop[hidden] { display: none; }
+.acct-head { display: flex; align-items: center; gap: 12px; }
+.acct-av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; flex: none; }
+.acct-av svg { width: 22px; height: 22px; }
+.acct-head h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.acct-head p { margin: 0; font-size: 13px; color: var(--mute); overflow-wrap: anywhere; }
+.acct-note { margin: 14px 0 4px; font-size: 13px; color: var(--mute); line-height: 1.6; }
+.acct-sync { margin: 0 0 14px; min-height: 1.5em; font-size: 12px; color: var(--brand-ink); }
+.acct-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.acct-foot .ghost.sm { color: var(--mute); }
+.acct-foot .primary { height: 36px; }
+
+/* 로그인 · 회원가입 창 */
+#authDlg {
+  width: min(400px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--brand); border-radius: 14px;
+  background: var(--panel); color: var(--ink);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .8);
+}
+#authDlg::backdrop { background: rgba(0, 0, 0, .72); }
+.auth-in { position: relative; padding: 26px 26px 22px; }
+#authClose { position: absolute; top: 12px; right: 12px; }
+#authForm h2 { margin: 0 0 6px; font-size: 20px; }
+.auth-sub { margin: 0 0 18px; font-size: 13px; color: var(--mute); line-height: 1.6; padding-right: 18px; }
+.auth-sub b { color: var(--ink); font-weight: 600; }
+.fld { display: grid; gap: 5px; margin-bottom: 12px; }
+.fld label { font-size: 13px; font-weight: 600; }
+.fld input {
+  height: 42px; padding: 0 12px; border-radius: var(--r);
+  background: #000; border: 1px solid var(--line); outline: none;
+}
+.fld input:focus { border-color: var(--brand-ink); }
+.fld input.code { font-size: 22px; letter-spacing: .4em; font-variant-numeric: tabular-nums; text-align: center; }
+.fld small { font-size: 12px; color: var(--mute); }
+.auth-msg { margin: 2px 0 10px; min-height: 1.5em; font-size: 13px; line-height: 1.5; color: #f0a3b4; }
+.auth-msg[data-kind="ok"] { color: var(--brand-ink); }
+.auth-msg:empty { min-height: 0; margin: 0 0 6px; }
+.primary.wide { width: 100%; height: 44px; font-size: 15px; }
+.danger { background: #7a2338; color: #fff; font-weight: 600; }
+.danger:hover:not(:disabled) { background: #93304a; }
+.auth-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 14px; font-size: 13px; color: var(--mute); }
+.link { height: auto; padding: 2px 0; background: none; color: var(--mute); text-decoration: underline; text-underline-offset: 3px; font-size: 13px; border-radius: 4px; }
+.link:hover:not(:disabled) { color: var(--ink); }
+.link.strong { color: var(--brand-ink); font-weight: 600; text-decoration: none; }
+.link.strong:hover { text-decoration: underline; }
+
 /* 로딩 화면: "나만의 멀티뷰"가 흐려졌다 진해지기를 반복하다가 홈으로 */
 #splash {
   position: fixed; inset: 0; z-index: 100;
