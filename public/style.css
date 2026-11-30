@@ -368,7 +368,7 @@ body.chat-off #chat { border-left: 0; }
 .fav-foot .ghost { height: 32px; padding: 0 10px; font-size: 13px; color: var(--brand-ink); }
 #favLiveOn[hidden] { display: none; }
 
-/* 로딩 화면: "티뷰의"가 흐려졌다 진해지기를 반복하다가 홈으로 */
+/* 로딩 화면: "나만의 멀티뷰"가 흐려졌다 진해지기를 반복하다가 홈으로 */
 #splash {
   position: fixed; inset: 0; z-index: 100;
   display: grid; place-items: center;
