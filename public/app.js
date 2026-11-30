@@ -31,6 +31,7 @@
     close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
     muted: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9.5l4 5M21 9.5l-4 5"/></svg>',
+    down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
     star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>',
     sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>',
   };
@@ -58,10 +59,23 @@
   function loadPrefs() {
     try {
       const p = JSON.parse(localStorage.getItem(PREFS) || '{}');
-      return { vol: p.vol || {}, found: p.found || {}, sse: !!p.sse, plat: p.plat === 'soop' ? 'soop' : 'chzzk', favs: cleanFavs(p.favs) };
+      return { vol: p.vol || {}, found: p.found || {}, sse: !!p.sse, plat: p.plat === 'soop' ? 'soop' : 'chzzk', favs: cleanFavs(p.favs), alt: cleanAlt(p.alt) };
     } catch (e) {
-      return { vol: {}, found: {}, sse: false, plat: 'chzzk', favs: cleanFavs(null) };
+      return { vol: {}, found: {}, sse: false, plat: 'chzzk', favs: cleanFavs(null), alt: {} };
     }
+  }
+  // 방송인별 '오프라인일 때 볼 영상' 설정. { 'chzzk:…': { mode: 'vod'|'yt'|'off', yt: {id,name,…}, pick: {kind,id,title} } }
+  function cleanAlt(o) {
+    const out = {};
+    if (!o || typeof o !== 'object') return out;
+    for (const k of Object.keys(o).slice(0, 100)) {
+      const a = o[k] || {};
+      const mode = ['vod', 'yt', 'off'].includes(a.mode) ? a.mode : 'vod';
+      const yt = a.yt && /^UC[\w-]{22}$/.test(a.yt.id || '') ? { id: a.yt.id, name: String(a.yt.name || '').slice(0, 80), handle: a.yt.handle ? String(a.yt.handle).slice(0, 80) : null, subs: a.yt.subs ? String(a.yt.subs).slice(0, 40) : null, thumb: /^https:\/\//.test(a.yt.thumb || '') ? a.yt.thumb : null, auto: !!a.yt.auto } : null;
+      const pick = a.pick && ['vod', 'yt'].includes(a.pick.kind) && /^[\w-]{1,20}$/.test(a.pick.id || '') ? { kind: a.pick.kind, id: a.pick.id, title: String(a.pick.title || '').slice(0, 120) } : null;
+      out[k] = { mode, yt, pick };
+    }
+    return out;
   }
   // 저장된 즐겨찾기를 믿을 수 있는 모양으로. 처음이면 기본 즐겨찾기.
   function cleanFavs(list) {
@@ -291,6 +305,18 @@
 
   function cardEl(c, i) {
     const k = keyOf(c);
+    const card = cardBase(c, i);
+    if (hasAlt(c)) {
+      const open = expanded.has(k);
+      card.classList.toggle('open', open);
+      card.append(altBar(c, open));
+      if (open) card.append(altPanel(c));
+    }
+    return card;
+  }
+
+  function cardBase(c, i) {
+    const k = keyOf(c);
     const p = PLATFORM[c.type];
     const li = document.createElement('li');
     li.className = 'card' + (c.on ? ' on' : '');
@@ -333,10 +359,12 @@
 
   $('#cards').addEventListener('click', (e) => {
     const btn = e.target instanceof Element ? e.target.closest('button[data-act]') : null;
-    if (!btn) return;
+    // 펼쳐보기 안의 버튼은 따로 처리하고, 그 사이 다시 그려져 떨어져 나간 버튼은 무시
+    if (!btn || btn.closest('.alt') || !btn.closest('.card')) return;
     const key = btn.closest('.card').dataset.key;
     const act = btn.dataset.act;
     if (act === 'fav') { const c = S.channels.find((x) => keyOf(x) === key); if (c) toggleFav(c); return; }
+    if (act === 'expand') { toggleExpand(key); return; }
     commit((s) => {
       const i = s.channels.findIndex((c) => keyOf(c) === key);
       if (i < 0) return;
@@ -409,6 +437,373 @@
     if (S.view === 'home') refreshLive();
     if (!$('#favPop').hidden) refreshFavs();
   }, 60000);
+
+  /* ---------- 오프라인일 때 볼 영상 (다시보기 / 유튜브) ---------- */
+
+  const hasAlt = (c) => c.type === 'chzzk' || c.type === 'soop';
+  const ALT_LABEL = { vod: '다시보기', yt: '유튜브', off: '안 보기' };
+  const expanded = new Set();
+  const panels = new Map();
+  const vodCache = new Map(); // key → { at, list }
+  const ytVidCache = new Map(); // channelId → { at, list }
+  const ytFinding = new Map(); // key → Promise
+
+  function altOf(c) {
+    const a = prefs.alt[keyOf(c)] || {};
+    return { mode: a.mode || 'vod', yt: a.yt || null, pick: a.pick || null };
+  }
+  function setAlt(c, patch) {
+    prefs.alt[keyOf(c)] = { ...altOf(c), ...patch };
+    savePrefs();
+    refreshAltUI(keyOf(c));
+  }
+
+  function fmtDur(sec) {
+    if (!Number.isFinite(sec) || sec <= 0) return '';
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s2 = Math.floor(sec % 60);
+    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s2).padStart(2, '0');
+  }
+  function ago(d) {
+    if (!d) return '';
+    // SOOP은 '2026-11-30 02:35:19'(한국 시간)으로 옴
+    const t = /^\d{4}-\d\d-\d\d \d/.test(d) ? Date.parse(d.replace(' ', 'T') + '+09:00') : Date.parse(d);
+    if (!Number.isFinite(t)) return '';
+    const min = Math.max(0, Math.round((Date.now() - t) / 60000));
+    if (min < 60) return min + '분 전';
+    if (min < 60 * 24) return Math.round(min / 60) + '시간 전';
+    if (min < 60 * 24 * 30) return Math.round(min / 1440) + '일 전';
+    if (min < 60 * 24 * 365) return Math.round(min / 43200) + '달 전';
+    return Math.round(min / 525600) + '년 전';
+  }
+
+  async function getVods(c, force) {
+    const k = keyOf(c);
+    const hit = vodCache.get(k);
+    if (hit && !force && Date.now() - hit.at < 5 * 60000) return hit.list;
+    const r = await api(`/api/vods/${c.type}/${encodeURIComponent(c.id)}`);
+    const list = r.ok && r.data && Array.isArray(r.data.videos) ? r.data.videos : null;
+    if (list) vodCache.set(k, { at: Date.now(), list });
+    return list;
+  }
+
+  async function searchYt(q) {
+    const r = await api(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+    return r.ok && r.data && Array.isArray(r.data.channels) ? r.data.channels : null;
+  }
+
+  // 연결된 유튜브 채널. 없으면 방송인 이름으로 찾아서 맨 위 채널을 자동으로 연결
+  function ensureYt(c) {
+    const a = altOf(c);
+    if (a.yt) return Promise.resolve(a.yt);
+    const k = keyOf(c);
+    if (ytFinding.has(k)) return ytFinding.get(k);
+    const pr = (async () => {
+      const list = await searchYt(displayName(c));
+      const ch = list && list[0];
+      if (ch) setAlt(c, { yt: { ...ch, auto: true } });
+      return ch ? { ...ch, auto: true } : null;
+    })().finally(() => ytFinding.delete(k));
+    ytFinding.set(k, pr);
+    return pr;
+  }
+
+  async function getYtVideos(id) {
+    const hit = ytVidCache.get(id);
+    if (hit && Date.now() - hit.at < 5 * 60000) return hit.list;
+    const r = await api(`/api/youtube/videos?channel=${encodeURIComponent(id)}`);
+    const list = r.ok && r.data && Array.isArray(r.data.videos) ? r.data.videos : null;
+    if (list) ytVidCache.set(id, { at: Date.now(), list });
+    return list;
+  }
+
+  function altSummary(c) {
+    const a = altOf(c);
+    if (a.mode === 'yt') return '유튜브' + (a.yt ? ' · ' + a.yt.name : '');
+    if (a.mode === 'off') return '안 보기';
+    return a.pick && a.pick.kind === 'vod' ? '다시보기 · 고른 영상' : '다시보기 · 최신';
+  }
+
+  function altBar(c, open) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'altbar';
+    b.dataset.act = 'expand';
+    b.setAttribute('aria-expanded', String(open));
+    b.innerHTML = `<span class="q">방송이 꺼져 있으면</span><b></b><span class="more"></span>${ICON.down}`;
+    $('b', b).textContent = altSummary(c);
+    $('.more', b).textContent = open ? '접기' : '펼쳐보기';
+    return b;
+  }
+
+  function toggleExpand(key) {
+    if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
+    const li = $(`#cards .card[data-key="${CSS.escape(key)}"]`);
+    const c = S.channels.find((x) => keyOf(x) === key);
+    if (!li || !c) return;
+    const open = expanded.has(key);
+    li.classList.toggle('open', open);
+    li.querySelector('.altbar').replaceWith(altBar(c, open));
+    const old = li.querySelector('.alt');
+    if (old) old.remove();
+    if (open) {
+      li.append(altPanel(c));
+      li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }
+
+  // 설정이 바뀌면 카드 요약, 펼친 칸, 보고 있는 화면을 같이 맞춤
+  function refreshAltUI(key) {
+    const c = S.channels.find((x) => keyOf(x) === key);
+    const li = $(`#cards .card[data-key="${CSS.escape(key)}"]`);
+    if (li && c) { const bar = li.querySelector('.altbar'); if (bar) $('b', bar).textContent = altSummary(c); }
+    const P = panels.get(key);
+    if (P && P.el.isConnected) P.render();
+  }
+
+  function vItem(v, on, tag) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'vitem';
+    b.setAttribute('aria-pressed', String(on));
+    b.innerHTML = '<span class="th"></span><b></b><span class="meta"></span>';
+    const th = $('.th', b);
+    if (v.thumb) { const img = document.createElement('img'); img.src = v.thumb; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; th.append(img); }
+    const dur = fmtDur(v.duration);
+    if (dur) { const d = document.createElement('span'); d.className = 'dur'; d.textContent = dur; th.append(d); }
+    if (tag) { const t2 = document.createElement('span'); t2.className = 'tag'; t2.textContent = tag; th.append(t2); }
+    $('b', b).textContent = v.title || '제목 없음';
+    $('.meta', b).textContent = ago(v.date);
+    b.title = v.title || '';
+    return b;
+  }
+
+  function altPanel(c) {
+    const key = keyOf(c);
+    let P = panels.get(key);
+    if (!P) {
+      P = { el: document.createElement('div'), findOpen: false, findQ: '', results: null, busy: false };
+      P.el.className = 'alt';
+      P.render = () => renderPanel(P, key);
+      P.el.addEventListener('click', (e) => onPanelClick(P, key, e));
+      P.el.addEventListener('submit', (e) => onPanelSubmit(P, key, e));
+      panels.set(key, P);
+    }
+    P.render();
+    return P.el;
+  }
+
+  function renderPanel(P, key) {
+    const c = S.channels.find((x) => keyOf(x) === key);
+    if (!c) return;
+    const a = altOf(c);
+    const el = P.el;
+    el.innerHTML = `
+      <div class="alt-head">
+        <span class="q">방송이 꺼져 있을 때 이 화면에서 볼 영상</span>
+        <div class="seg sm" role="radiogroup" aria-label="방송이 꺼져 있을 때 볼 영상">
+          <button type="button" role="radio" data-mode="vod">다시보기</button>
+          <button type="button" role="radio" data-mode="yt">유튜브</button>
+          <button type="button" role="radio" data-mode="off">안 보기</button>
+        </div>
+      </div>
+      <div class="alt-body"></div>`;
+    for (const b of el.querySelectorAll('[data-mode]')) {
+      const on = b.dataset.mode === a.mode;
+      b.setAttribute('aria-checked', String(on));
+      b.setAttribute('aria-pressed', String(on));
+    }
+    const body = $('.alt-body', el);
+    if (a.mode === 'off') {
+      body.innerHTML = '<p class="note">방송이 꺼져 있으면 “지금은 방송 중이 아니에요” 안내만 보여요. 방송이 시작되면 바로 켜져요.</p>';
+      return;
+    }
+    if (a.mode === 'vod') return renderVodBody(body, c, a);
+    return renderYtBody(P, body, c, a);
+  }
+
+  function renderVodBody(body, c, a) {
+    const picked = a.pick && a.pick.kind === 'vod' ? a.pick : null;
+    body.innerHTML = '<p class="note"></p><div class="vlist" role="list"><div class="msg">다시보기를 불러오는 중…</div></div>';
+    const note = $('.note', body);
+    if (picked) {
+      note.innerHTML = '고른 다시보기를 틀어요: <b></b> <button type="button" class="link" data-act="latest">최신으로 돌아가기</button>';
+      $('b', note).textContent = picked.title;
+    } else {
+      note.textContent = '가장 최근 다시보기를 자동으로 틀어요. 다른 걸 보려면 아래에서 골라 주세요. 방송이 시작되면 바로 생방송으로 바뀌어요.';
+    }
+    const key = keyOf(c);
+    getVods(c).then((list) => {
+      const P = panels.get(key);
+      if (!P || !body.isConnected) return;
+      const box = $('.vlist', body);
+      if (!list) { box.innerHTML = '<div class="msg">다시보기 목록을 받지 못했어요. 잠시 뒤 다시 펼쳐 주세요.</div>'; return; }
+      if (!list.length) { box.innerHTML = '<div class="msg">볼 수 있는 다시보기가 없어요. 이럴 땐 유튜브 채널의 최신 영상을 대신 틀어요.</div>'; return; }
+      if (!list.some((v) => !v.locked)) {
+        const m = document.createElement('div');
+        m.className = 'msg';
+        m.textContent = '다시보기가 모두 구독자 전용이라 여기서는 볼 수 없어요. 대신 유튜브 채널의 최신 영상을 틀어요.';
+        body.insertBefore(m, box);
+      }
+      const first = list.find((v) => !v.locked);
+      box.replaceChildren(...list.map((v, i) => {
+        const b = vItem(v, picked ? picked.id === v.id : v === first, v.locked ? '구독자 전용' : (v === first ? '최신' : ''));
+        if (v.locked) { b.classList.add('locked'); b.dataset.locked = '1'; }
+        b.dataset.pick = 'vod';
+        b.dataset.id = v.id;
+        b.dataset.title = v.title;
+        return b;
+      }));
+    });
+  }
+
+  function renderYtBody(P, body, c, a) {
+    const picked = a.pick && a.pick.kind === 'yt' ? a.pick : null;
+    body.innerHTML = `
+      <div class="ytch"></div>
+      <form class="ytfind" hidden>
+        <input type="text" spellcheck="false" placeholder="유튜브 채널 이름이나 @핸들" aria-label="유튜브 채널 찾기">
+        <button type="submit" class="primary">찾기</button>
+      </form>
+      <div class="ytres" hidden></div>
+      <p class="note"></p>
+      <div class="vlist" role="list"></div>`;
+    const ch = a.yt;
+    const head = $('.ytch', body);
+    const find = $('.ytfind', body);
+    const res = $('.ytres', body);
+    find.hidden = !P.findOpen && !!ch;
+    $('input', find).value = P.findQ || displayName(c);
+    if (!ch) {
+      head.innerHTML = '<span class="msg">유튜브 채널을 찾는 중…</span>';
+      ensureYt(c).then((found) => {
+        if (!found && body.isConnected) {
+          head.innerHTML = '<span class="msg">이름으로 유튜브 채널을 찾지 못했어요. 아래에서 직접 찾아 주세요.</span>';
+          find.hidden = false;
+        }
+      });
+      return;
+    }
+    head.innerHTML = '<img alt=""><span class="t"><b></b><span></span></span><button type="button" class="ghost sm" data-act="find"></button>';
+    const img = $('img', head);
+    if (ch.thumb) { img.src = ch.thumb; img.referrerPolicy = 'no-referrer'; } else img.remove();
+    $('b', head).textContent = ch.name;
+    $('.t span', head).textContent = [ch.handle, ch.subs, ch.auto ? '이름으로 자동 연결' : '직접 고름'].filter(Boolean).join(' · ');
+    $('[data-act="find"]', head).textContent = P.findOpen ? '닫기' : '다른 채널 고르기';
+    if (P.results && P.findOpen) showYtResults(res, P.results, ch.id);
+    const note = $('.note', body);
+    if (picked) {
+      note.innerHTML = '고른 영상을 틀어요: <b></b> <button type="button" class="link" data-act="latest">최신 영상부터 틀기</button>';
+      $('b', note).textContent = picked.title;
+    } else {
+      note.textContent = '이 채널의 최신 영상부터 차례로 틀어요. 특정 영상을 보려면 아래에서 골라 주세요.';
+    }
+    const box = $('.vlist', body);
+    box.innerHTML = '<div class="msg">영상을 불러오는 중…</div>';
+    getYtVideos(ch.id).then((list) => {
+      if (!body.isConnected) return;
+      if (!list || !list.length) { box.innerHTML = '<div class="msg">영상 목록은 못 받았지만, 최신 영상부터 틀 수 있어요.</div>'; return; }
+      box.replaceChildren(...list.map((v, i) => {
+        const b = vItem(v, picked ? picked.id === v.id : i === 0, i === 0 ? '최신' : '');
+        b.dataset.pick = 'yt';
+        b.dataset.id = v.id;
+        b.dataset.title = v.title;
+        return b;
+      }));
+    });
+  }
+
+  function showYtResults(res, list, current) {
+    res.hidden = false;
+    if (!list.length) { res.innerHTML = '<div class="msg">찾은 채널이 없어요.</div>'; return; }
+    res.replaceChildren(...list.map((ch) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'hit';
+      b.dataset.yt = ch.id;
+      b.setAttribute('aria-pressed', String(ch.id === current));
+      const img = document.createElement(ch.thumb ? 'img' : 'span');
+      if (ch.thumb) { img.src = ch.thumb; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; } else img.className = 'ph';
+      const t2 = document.createElement('span');
+      t2.className = 't';
+      const nm = document.createElement('b');
+      nm.textContent = ch.name;
+      const sub = document.createElement('span');
+      sub.textContent = [ch.handle, ch.subs].filter(Boolean).join(' · ');
+      t2.append(nm, sub);
+      b.append(img, t2);
+      if (ch.id === current) { const lb = document.createElement('span'); lb.className = 'livebadge'; lb.textContent = '연결됨'; b.append(lb); }
+      return b;
+    }));
+  }
+
+  function onPanelClick(P, key, e) {
+    const c = S.channels.find((x) => keyOf(x) === key);
+    if (!c || !(e.target instanceof Element)) return;
+    const modeBtn = e.target.closest('[data-mode]');
+    if (modeBtn) {
+      const mode = modeBtn.dataset.mode;
+      setAlt(c, { mode, pick: null });
+      if (mode === 'yt') ensureYt(c);
+      altChanged(key);
+      return;
+    }
+    const item = e.target.closest('.vitem');
+    if (item) {
+      if (item.dataset.locked) { toast('구독자 전용 다시보기라 여기서는 볼 수 없어요'); return; }
+      const a = altOf(c);
+      const same = a.pick && a.pick.id === item.dataset.id;
+      // 자동으로 트는 최신 영상을 누르면 '최신 자동'으로
+      const isFirst = item === item.parentElement.querySelector('.vitem:not(.locked)');
+      setAlt(c, { pick: same || isFirst ? null : { kind: item.dataset.pick, id: item.dataset.id, title: item.dataset.title || '' } });
+      altChanged(key);
+      toast(same || isFirst ? '최신 영상을 자동으로 틀어요' : '이 영상을 틀어요');
+      return;
+    }
+    const act = e.target.closest('[data-act]');
+    if (act && act.dataset.act === 'latest') { setAlt(c, { pick: null }); altChanged(key); return; }
+    if (act && act.dataset.act === 'find') {
+      P.findOpen = !P.findOpen;
+      P.render();
+      if (P.findOpen) { const inp = P.el.querySelector('.ytfind input'); if (inp) { inp.focus(); inp.select(); } }
+      return;
+    }
+    const hit = e.target.closest('.hit[data-yt]');
+    if (hit && P.results) {
+      const ch = P.results.find((x) => x.id === hit.dataset.yt);
+      if (ch) {
+        P.findOpen = false;
+        setAlt(c, { yt: { ...ch, auto: false }, pick: null });
+        altChanged(key);
+        toast(`유튜브 연결: ${ch.name}`);
+      }
+    }
+  }
+
+  async function onPanelSubmit(P, key, e) {
+    if (!(e.target instanceof Element) || !e.target.matches('.ytfind')) return;
+    e.preventDefault();
+    const q = $('input', e.target).value.trim();
+    if (!q) return;
+    P.findQ = q;
+    P.findOpen = true;
+    const res = P.el.querySelector('.ytres');
+    if (res) { res.hidden = false; res.innerHTML = '<div class="msg">유튜브에서 찾는 중…</div>'; }
+    const list = await searchYt(q);
+    P.results = list || [];
+    const c = S.channels.find((x) => keyOf(x) === key);
+    const now = P.el.querySelector('.ytres');
+    if (!now) return;
+    if (!list) { now.hidden = false; now.innerHTML = '<div class="msg">유튜브 검색이 잠시 안 돼요.</div>'; return; }
+    showYtResults(now, P.results, c && altOf(c).yt ? altOf(c).yt.id : null);
+  }
+
+  // 보고 있는 화면에서 그 방송이 오프라인 영상을 틀고 있으면 새 설정으로 다시 틀기
+  function altChanged(key) {
+    const t = tiles.get(key);
+    if (t && t.alt) remount(t);
+  }
 
   /* ---------- 즐겨찾기 ---------- */
 
@@ -906,6 +1301,7 @@
         <span class="plat" style="--c:${p.color}">${p.label}</span>
         <span class="name"></span>
         <span class="badge">메인</span>
+        <button type="button" class="altb" data-act="alt" hidden></button>
         <span class="acts">
           ${canVolume(c.type) ? `<span class="vol"><button type="button" data-act="mute" title="소리 켜기" aria-label="소리 켜기">${ICON.muted}</button><input type="range" min="0" max="100" step="1" value="${vol}" aria-label="볼륨"><span class="v">${vol}</span></span>` : ''}
           ${c.type === 'chzzkq' ? '' : `<button type="button" class="star" data-act="fav">${ICON.star}</button>`}
@@ -915,6 +1311,7 @@
           <button type="button" data-act="off" title="이 방송 끄기" aria-label="이 방송 끄기">${ICON.off}</button>
         </span>
       </div>
+      <div class="alttag" hidden></div>
       <div class="status" hidden></div>`;
     $('.name', el).textContent = displayName(c);
     $('.acts a', el).href = sourceUrl(c);
@@ -936,6 +1333,7 @@
   async function mount(t) {
     const c = t.item;
     if (c.type === 'chzzk') return mountChzzk(t);
+    if (c.type === 'soop') return mountSoop(t);
     if (c.type === 'chzzkq') {
       const why = pendingFail.get(c.id);
       if (!why) return setStatus(t, 'loading', { text: `치지직에서 '${c.id}' 찾는 중…` });
@@ -956,14 +1354,15 @@
     addFrame(t, embedUrl(c));
   }
 
-  function addFrame(t, src) {
+  function addFrame(t, src, kind) {
+    t.frameKind = kind || (isYT(t.item.type) ? 'yt' : 'embed');
     const f = document.createElement('iframe');
     f.src = src;
     f.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
     f.allowFullscreen = true;
     f.referrerPolicy = 'strict-origin-when-cross-origin';
     f.title = PLATFORM[t.item.type].label + ' ' + displayName(t.item);
-    if (isYT(t.item.type)) {
+    if (t.frameKind === 'yt') {
       // 플레이어가 준비되면 저장된 볼륨을 적용
       f.addEventListener('load', () => { setTimeout(() => ytCommand(t, 'setVolume', [t.vol]), 1200); });
     }
@@ -990,6 +1389,7 @@
       commit((s) => { const c = s.channels.find((x) => keyOf(x) === key); if (c) c.name = String(d.name).slice(0, 60); }, false);
     }
     if (!d.live) {
+      if (altOf(t.item).mode !== 'off') return mountAlt(t);
       setStatus(t, 'error', { title: '지금은 방송 중이 아니에요', text: '1분마다 다시 확인해요.', retry: true });
       t.timer = setTimeout(() => remount(t), 60000);
       return;
@@ -1002,7 +1402,116 @@
     playHls(t, d.hls);
   }
 
-  function playHls(t, src) {
+  async function mountSoop(t) {
+    if (altOf(t.item).mode === 'off') return addFrame(t, embedUrl(t.item));
+    setStatus(t, 'loading');
+    const r = await api(`/api/soop/${t.item.id}`);
+    if (!alive(t)) return;
+    if (r.ok && r.data && r.data.live === false) return mountAlt(t);
+    setStatus(t, null);
+    addFrame(t, embedUrl(t.item));
+    if (r.ok) startPoll(t, false); // 방송이 끝나면 다시보기로
+  }
+
+  async function isLive(c) {
+    const r = await api(c.type === 'chzzk' ? `/api/chzzk/${c.id}` : `/api/soop/${c.id}`);
+    return r.ok && r.data && typeof r.data.live === 'boolean' ? r.data.live : null;
+  }
+
+  // 1분마다 방송 상태를 확인해서 바뀌면(시작/끝) 다시 틀기
+  function startPoll(t, nowOffline) {
+    clearInterval(t.poll);
+    t.poll = setInterval(async () => {
+      if (!alive(t) || document.hidden) return;
+      const live = await isLive(t.item);
+      if (!alive(t) || live === null) return;
+      if (nowOffline ? live : !live) {
+        if (nowOffline) toast(`${displayName(t.item)} 방송이 시작돼서 생방송으로 바꿨어요`);
+        remount(t);
+      }
+    }, 60000);
+  }
+
+  function setAltInfo(t, kind, title) {
+    const b = $('.altb', t.el);
+    const tag = $('.alttag', t.el);
+    if (!b || !tag) return;
+    if (!kind) { b.hidden = true; tag.hidden = true; return; }
+    const other = kind === 'yt' ? 'vod' : 'yt';
+    b.hidden = false;
+    b.textContent = ALT_LABEL[kind];
+    b.title = `오프라인이라 ${ALT_LABEL[kind]}를 틀고 있어요. 눌러서 ${ALT_LABEL[other]}로 바꾸기`;
+    b.setAttribute('aria-label', b.title);
+    tag.hidden = false;
+    tag.innerHTML = '<span class="k"></span><span class="v"></span>';
+    $('.k', tag).textContent = '오프라인 · ' + ALT_LABEL[kind];
+    $('.v', tag).textContent = title || '';
+  }
+
+  // 방송이 꺼져 있을 때: 설정에 따라 다시보기나 유튜브
+  async function mountAlt(t, forceMode) {
+    const c = t.item;
+    const a = altOf(c);
+    const mode = forceMode || a.mode;
+    teardown(t);
+    t.alt = mode;
+    startPoll(t, true);
+    if (mode === 'yt') {
+      setStatus(t, 'loading', { text: '유튜브 영상을 불러오는 중…' });
+      const ch = await ensureYt(c);
+      if (!alive(t) || t.alt !== mode) return;
+      if (!ch) return setStatus(t, 'error', { title: '지금은 방송 중이 아니에요', text: '연결할 유튜브 채널을 찾지 못했어요. 홈 화면 카드의 펼쳐보기에서 채널을 골라 주세요.', retry: true });
+      const pick = a.pick && a.pick.kind === 'yt' ? a.pick : null;
+      const src = pick
+        ? `https://www.youtube.com/embed/${pick.id}?${ytParams()}`
+        : `https://www.youtube.com/embed/videoseries?list=UU${ch.id.slice(2)}&${ytParams()}`;
+      setStatus(t, null);
+      addFrame(t, src, 'yt');
+      setAltInfo(t, 'yt', pick ? pick.title : `${ch.name} 최신 영상`);
+      return;
+    }
+    setStatus(t, 'loading', { text: '다시보기를 불러오는 중…' });
+    const picked = a.pick && a.pick.kind === 'vod' ? a.pick : null;
+    let v = picked;
+    let rest = [];
+    if (!v) {
+      const list = ((await getVods(c)) || []).filter((x) => !x.locked);
+      v = list[0];
+      rest = list.slice(1, 3);
+    }
+    if (!alive(t) || t.alt !== mode) return;
+    if (!v) {
+      // 다시보기가 없으면 유튜브로 대신
+      if (!forceMode) return mountAlt(t, 'yt');
+      return setStatus(t, 'error', { title: '지금은 방송 중이 아니에요', text: '볼 수 있는 다시보기가 없어요.', retry: true });
+    }
+    if (c.type === 'soop') {
+      setStatus(t, null);
+      addFrame(t, `https://vod.sooplive.com/player/${encodeURIComponent(v.id)}/embed?showChat=false&autoPlay=true&mutePlay=true`, 'soopvod');
+      setAltInfo(t, 'vod', v.title);
+      return;
+    }
+    let r = await api(`/api/chzzk-vod/${encodeURIComponent(v.id)}`);
+    // 최신 자동일 때는 재생이 안 되는 영상을 건너뛰고 다음 것을 시도
+    while (!(r.ok && r.data && r.data.src) && rest.length && alive(t) && t.alt === mode) {
+      v = rest.shift();
+      r = await api(`/api/chzzk-vod/${encodeURIComponent(v.id)}`);
+    }
+    if (!alive(t) || t.alt !== mode) return;
+    const d = r.ok && r.data;
+    if (!d || !d.src) {
+      return setStatus(t, 'error', {
+        title: '다시보기를 재생하지 못했어요',
+        text: d && d.error === 'adult' ? '연령 제한 영상이라 여기서는 볼 수 없어요.' : '원래 사이트에서 열거나 펼쳐보기에서 다른 영상을 골라 주세요.',
+        retry: true,
+      });
+    }
+    playHls(t, d.src, d.kind === 'mp4' ? 'mp4' : 'hls');
+    t.alt = mode;
+    setAltInfo(t, 'vod', d.title || v.title);
+  }
+
+  function playHls(t, src, vod) {
     const v = document.createElement('video');
     v.muted = t.muted;
     v.volume = t.vol / 100;
@@ -1022,7 +1531,9 @@
     });
 
     const Hls = window.Hls;
-    if (Hls && Hls.isSupported()) {
+    if (vod === 'mp4') {
+      v.src = src; // 파일 하나짜리 다시보기
+    } else if (Hls && Hls.isSupported()) {
       const hls = new Hls({ capLevelToPlayerSize: true, backBufferLength: 30 });
       t.hls = hls;
       hls.on(Hls.Events.ERROR, (_, e) => {
@@ -1037,7 +1548,7 @@
         teardown(t);
         if (t.failures <= 3) {
           setStatus(t, 'loading');
-          t.timer = setTimeout(() => mountChzzk(t), 2500 * t.failures);
+          t.timer = setTimeout(() => (vod ? mountAlt(t) : mountChzzk(t)), 2500 * t.failures);
         } else {
           setStatus(t, 'error', { title: '영상을 재생하지 못했어요', text: '네트워크 문제이거나 치지직 쪽에서 재생을 막았을 수 있어요.', retry: true });
         }
@@ -1058,6 +1569,11 @@
   function teardown(t) {
     clearTimeout(t.timer);
     t.timer = null;
+    clearInterval(t.poll);
+    t.poll = null;
+    t.alt = null;
+    t.frameKind = null;
+    setAltInfo(t, null);
     if (t.hls) { t.hls.destroy(); t.hls = null; }
     if (t.video) { t.video.removeAttribute('src'); t.video.load(); t.video.remove(); t.video = null; }
     if (t.frame) { t.frame.remove(); t.frame = null; }
@@ -1100,7 +1616,7 @@
   /* ---------- 소리 ---------- */
 
   function ytCommand(t, func, args) {
-    if (!t.frame || !isYT(t.item.type) || !t.frame.contentWindow) return;
+    if (!t.frame || t.frameKind !== 'yt' || !t.frame.contentWindow) return;
     t.frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: args || [] }), 'https://www.youtube.com');
   }
 
@@ -1266,6 +1782,10 @@
     const t = tiles.get(key);
     const act = btn.dataset.act;
     if (act === 'main') setMain(key);
+    else if (act === 'alt' && t && t.alt) {
+      const c = S.channels.find((x) => keyOf(x) === key);
+      if (c) { setAlt(c, { mode: t.alt === 'yt' ? 'vod' : 'yt', pick: null }); remount(t); }
+    }
     else if (act === 'fav') { const c = S.channels.find((x) => keyOf(x) === key); if (c) toggleFav(c); }
     else if (act === 'mute' && t) setMuted(t, !t.muted);
     else if (act === 'chat') commit((s) => { s.chat = true; s.chatKey = key; });

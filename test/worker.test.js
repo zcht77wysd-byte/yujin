@@ -130,3 +130,67 @@ test('아프리카(SOOP) 이름 검색', async () => {
     { id: 'live1', name: '방송중', image: null, verified: false, followers: null, live: true },
   ]);
 });
+
+test('치지직 다시보기 목록', async () => {
+  routes['/videos?sortType=LATEST'] = () => j({ code: 200, content: { data: [
+    { videoNo: 101, videoTitle: '어제 방송', thumbnailImageUrl: 'https://img.example/{type}.jpg', duration: 3600, publishDateAt: Date.UTC(2026, 10, 29), videoType: 'REPLAY', adult: false },
+    { videoNo: 102, videoTitle: '연령 제한', adult: true },
+  ] } });
+  const r = await call(`/api/vods/chzzk/${ID}`);
+  assert.deepEqual(r.body, { videos: [{ id: '101', title: '어제 방송', thumb: 'https://img.example/480.jpg', duration: 3600, date: '2026-11-29T00:00:00.000Z', replay: true }] });
+});
+
+test('치지직 다시보기 재생 주소: 최근 다시보기는 HLS', async () => {
+  routes['/service/v3/videos/101'] = () => j({ content: { videoTitle: 'A', duration: 10, liveRewindPlaybackJson: JSON.stringify({ media: [{ mediaId: 'HLS', path: 'https://vod.example/a.m3u8' }] }) } });
+  const r = await call('/api/chzzk-vod/101');
+  assert.deepEqual(r.body, { title: 'A', duration: 10, kind: 'hls', src: 'https://vod.example/a.m3u8' });
+});
+
+test('치지직 다시보기 재생 주소: 오래된 건 VOD 플레이어에서', async () => {
+  routes['/service/v3/videos/'] = () => j({ content: { videoTitle: 'B', videoId: 'VID', inKey: 'KEY', vodStatus: 'ABR_HLS' } });
+  routes['neonplayer/vodplay'] = (url) => {
+    assert.match(String(url), /playback\/VID\?key=KEY/);
+    return new Response('<MPD><Period><AdaptationSet mimeType="video/mp4">' +
+      '<Representation height="1080" mimeType="video/mp4"><BaseURL>https://v.example/1080.mp4?a=1&amp;b=2</BaseURL></Representation>' +
+      '<Representation height="720" mimeType="video/mp4"><BaseURL>https://v.example/720.mp4?a=1&amp;b=2</BaseURL></Representation>' +
+      '</AdaptationSet></Period></MPD>');
+  };
+  let r = await call('/api/chzzk-vod/7');
+  assert.deepEqual(r.body, { title: 'B', duration: null, kind: 'mp4', src: 'https://v.example/720.mp4?a=1&b=2', height: 720 });
+  routes['neonplayer/vodplay'] = () => new Response('<MPD><nvod:m3u>https://v.example/m.m3u8?x=1&amp;y=2</nvod:m3u></MPD>');
+  r = await call('/api/chzzk-vod/7');
+  assert.equal(r.body.kind, 'hls');
+  assert.equal(r.body.src, 'https://v.example/m.m3u8?x=1&y=2');
+});
+
+test('아프리카 다시보기 목록: 구독자 전용 표시, 다시보기가 없으면 전체 VOD', async () => {
+  routes['/vods/review'] = () => j({ data: [] });
+  routes['/vods/all'] = () => j({ data: [
+    { title_no: 1, title_name: '누구나', reg_date: '2026-11-30 02:35:19', auth_no: 101, ucc: { thumb: '//img.example/1.jpg', total_file_duration: 10439734, grade: 0 } },
+    { title_no: 2, title_name: '구독자', auth_no: 107, ucc: { thumb: 'http://bad', total_file_duration: 0 } },
+    { title_no: 3, title_name: '19금', auth_no: 101, ucc: { grade: 19 } },
+  ] });
+  const r = await call('/api/vods/soop/leesh2148');
+  assert.deepEqual(r.body.videos, [
+    { id: '1', title: '누구나', thumb: 'https://img.example/1.jpg', duration: 10440, date: '2026-11-30 02:35:19', locked: false },
+    { id: '2', title: '구독자', thumb: null, duration: null, date: null, locked: true },
+  ]);
+});
+
+test('유튜브 채널 이름 검색', async () => {
+  const data = { contents: { a: [{ channelRenderer: { channelId: 'UCsRiYH-VrZ2mYsohk7GhLdQ', title: { simpleText: 'Untara' }, subscriberCountText: { simpleText: '@untara5383' }, videoCountText: { simpleText: '구독자 29.4만명' }, thumbnail: { thumbnails: [{ url: '//yt3.example/s88' }, { url: '//yt3.example/s176' }] } } }, { channelRenderer: { channelId: 'bad' } }] } };
+  routes['youtube.com/results'] = (url) => {
+    assert.match(String(url), /search_query=%EC%9A%B4%ED%83%80%EB%9D%BC/);
+    return new Response(`<script>var ytInitialData = ${JSON.stringify(data)};</script>`);
+  };
+  const r = await call('/api/youtube/search?q=' + encodeURIComponent('운타라'));
+  assert.deepEqual(r.body.channels, [{ id: 'UCsRiYH-VrZ2mYsohk7GhLdQ', name: 'Untara', handle: '@untara5383', subs: '구독자 29.4만명', thumb: 'https://yt3.example/s176' }]);
+});
+
+test('유튜브 채널 최신 영상 (RSS)', async () => {
+  routes['feeds/videos.xml'] = () => new Response('<feed><entry><yt:videoId>y_o--Mnr9MM</yt:videoId><title>티모 &amp; 친구</title><published>2026-11-28T09:00:24+00:00</published></entry><entry><yt:videoId>bad</yt:videoId></entry></feed>');
+  const r = await call('/api/youtube/videos?channel=UCsRiYH-VrZ2mYsohk7GhLdQ');
+  assert.deepEqual(r.body, { videos: [{ id: 'y_o--Mnr9MM', title: '티모 & 친구', date: '2026-11-28T09:00:24+00:00', thumb: 'https://i.ytimg.com/vi/y_o--Mnr9MM/mqdefault.jpg' }] });
+  const bad = await call('/api/youtube/videos?channel=nope');
+  assert.equal(bad.body.error, 'bad_channel');
+});

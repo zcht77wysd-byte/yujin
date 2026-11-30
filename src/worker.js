@@ -37,7 +37,6 @@ export default {
       if ((m = p.match(/^\/api\/chzzk-vod\/(\d{1,12})$/))) return json(await chzzkVod(m[1]), 200, 60);
       if (p === '/api/youtube/search') return json(await ytSearch(url.searchParams.get('q')), 200, 600);
       if (p === '/api/youtube/videos') return json(await ytVideos(url.searchParams.get('channel')), 200, 300);
-      if (p === '/api/_probe') return probe(url.searchParams.get('u'));
       return json({ error: 'not_found' }, 404);
     } catch (e) {
       return json({ error: 'upstream', message: String((e && e.message) || e) }, 502);
@@ -341,11 +340,12 @@ export async function soopVods(id) {
       thumb: httpsUrl(u.thumb || v.thumb || ''),
       duration: Number.isFinite(dur) && dur > 0 ? Math.round(dur / 1000) : null,
       date: v.reg_date ? String(v.reg_date) : null,
-      auth: v.auth_no != null ? Number(v.auth_no) : null,
+      // auth_no 101 = 누구나. 그 밖(107 등)은 구독자·팬 전용이라 퍼가기로 재생되지 않음
+      locked: v.auth_no != null && Number(v.auth_no) !== 101,
       adult: Number(u.grade) >= 19 || v.grade === 19 || false,
     });
   }
-  return { videos: videos.filter((v) => !v.adult).map(({ adult, ...v }) => v) };
+  return { videos: videos.filter((v) => !v.adult).slice(0, 12).map(({ adult, ...v }) => v) };
 }
 
 /* ---------- 유튜브: 이름으로 채널 찾기, 채널의 최신 영상 ---------- */
@@ -408,17 +408,6 @@ export async function ytVideos(channel) {
     if (videos.length >= 12) break;
   }
   return { videos };
-}
-
-// 임시: 상류 응답 모양 확인용 (정해진 주소만)
-async function probe(u) {
-  let target;
-  try { target = new URL(u); } catch (e) { return json({ error: 'bad_url' }, 400); }
-  const ok = ['api.chzzk.naver.com', 'apis.naver.com', 'chapi.sooplive.com', 'chapi.sooplive.co.kr', 'www.youtube.com'];
-  if (target.protocol !== 'https:' || !ok.includes(target.hostname)) return json({ error: 'host' }, 400);
-  const r = await fetch(target, { headers: { 'User-Agent': UA, Accept: '*/*', Referer: 'https://chzzk.naver.com/', Cookie: 'SOCS=CAI; CONSENT=YES+1' } });
-  const text = await r.text();
-  return new Response(`status ${r.status}\ncontent-type ${r.headers.get('content-type')}\nlength ${text.length}\n\n${text.slice(0, 30000)}`, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
 /* ---------- 유튜브: @핸들 → 채널 ID, 채널 → 지금 라이브 영상 ID ---------- */
