@@ -916,12 +916,12 @@
     const first = $('#favList .go');
     if (first) first.focus();
   }
-  // 목록 버튼 바로 아래, 오른쪽 끝을 맞춰서. 창 크기가 바뀌어도 화면 밖으로 나가지 않게.
+  // 왼쪽 위 로고 바로 밑에서 펼쳐지게. 창 크기가 바뀌어도 화면 밖으로 나가지 않게.
   function placeFav() {
     const pop = $('#favPop');
     if (pop.hidden) return;
-    const r = $('#favBtn').getBoundingClientRect();
-    pop.style.left = Math.max(12, Math.min(window.innerWidth - pop.offsetWidth - 12, r.right - pop.offsetWidth)) + 'px';
+    const r = $('#homeBtn').getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.left)) + 'px';
   }
   window.addEventListener('resize', placeFav);
   function closeFav() {
