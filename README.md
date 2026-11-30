@@ -27,7 +27,7 @@ npx wrangler login     # 브라우저가 열리면 Cloudflare에 로그인
 npm run deploy
 ```
 
-끝나면 `https://multiview.<내계정>.workers.dev` 같은 주소가 나옵니다. 이후 수정하면 `npm run deploy`만 다시 하면 돼요.
+끝나면 `https://yujin.<내계정>.workers.dev` 같은 주소가 나옵니다. 이후 수정하면 `npm run deploy`만 다시 하면 돼요.
 
 ## 기능
 
