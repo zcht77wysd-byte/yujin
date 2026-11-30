@@ -1422,6 +1422,8 @@
 
   function addFrame(t, src, kind) {
     t.frameKind = kind || (isYT(t.item.type) ? 'yt' : 'embed');
+    // 유튜브는 위쪽에 자체 제목·버튼이 있어서 사이트 조절 버튼을 오른쪽 아래로 옮겨요(style.css의 .tile.yt)
+    t.el.classList.toggle('yt', t.frameKind === 'yt');
     const f = document.createElement('iframe');
     f.src = src;
     f.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
@@ -1660,6 +1662,7 @@
     t.poll = null;
     t.alt = null;
     t.frameKind = null;
+    t.el.classList.remove('yt');
     setAltInfo(t, null);
     if (t.hls) { t.hls.destroy(); t.hls = null; }
     if (t.video) { t.video.removeAttribute('src'); t.video.load(); t.video.remove(); t.video = null; }

@@ -203,6 +203,15 @@ body.chat-off #watch { grid-template-columns: minmax(0, 1fr) 0; }
 }
 .cap .acts button:hover, .cap .acts a:hover { background: rgba(255, 255, 255, .22); }
 .cap .acts .on { background: var(--brand); }
+/* 유튜브 타일: 위쪽은 유튜브 제목·공유 버튼, 맨 아래는 유튜브 재생 막대(설정·전체화면)라서
+   사이트 조절 버튼은 오른쪽 아래, 유튜브 재생 막대 바로 위에 작게 모아 둬요. */
+.tile.yt .cap {
+  top: auto; left: auto; right: 8px; bottom: 56px;
+  max-width: calc(100% - 16px);
+  padding: 5px 5px 5px 10px; border-radius: 8px;
+  background: rgba(0, 0, 0, .82); box-shadow: 0 0 0 1px rgba(255, 255, 255, .08);
+}
+.tile.yt .cap .name { flex: 0 1 auto; min-width: 0; max-width: 180px; }
 .vol { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
 .vol input { width: 84px; accent-color: var(--brand); cursor: pointer; }
 .vol .v { width: 26px; font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; color: #ddd; }
