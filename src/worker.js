@@ -29,6 +29,7 @@ export default {
       if (p === '/api/chzzk-search') return json(await chzzkSearch(url.searchParams.get('q')), 200, 60);
       if (p === '/api/chzzk-lives') return json(await chzzkLives(), 200, 60);
       if (p === '/api/chzzk-chat') return chzzkChatRelay(req, url);
+      if (p === '/api/_diag/chzzk-chat') return json(await chzzkChatDiag(url.searchParams.get('id') || ''));
       if ((m = p.match(/^\/api\/soop\/([A-Za-z0-9_]{2,40})$/))) return json(await soopLive(m[1].toLowerCase()), 200, 30);
       if (p === '/api/youtube/resolve') return json(await ytResolve(url.searchParams), 200, 60);
       return json({ error: 'not_found' }, 404);
@@ -171,6 +172,38 @@ async function chzzkChatRelay(req, url) {
   server.addEventListener('error', closeAll);
   upstream.addEventListener('error', closeAll);
   return new Response(null, { status: 101, webSocket: client });
+}
+
+// 임시 진단: 서버에서 채팅 서버에 직접 붙어서 처음 받은 메시지를 돌려줌
+async function chzzkChatDiag(id) {
+  if (!RE.chzzk.test(id)) return { error: 'bad_request' };
+  const tk = await chzzkChatToken(id);
+  if (!tk.accessToken) return { step: 'token', tk };
+  const cid = tk.chatChannelId;
+  const n = (Math.abs([...cid].reduce((a, c) => a + c.charCodeAt(0), 0)) % 9) + 1;
+  const out = { n, cid };
+  for (const origin of ['https://chzzk.naver.com', null]) {
+    const h = { Upgrade: 'websocket', 'User-Agent': UA };
+    if (origin) h.Origin = origin;
+    const up = await fetch(`https://kr-ss${n}.chat.naver.com/chat`, { headers: h });
+    const r = { origin, status: up.status, ws: !!up.webSocket, msgs: [] };
+    out[origin ? 'withOrigin' : 'noOrigin'] = r;
+    if (!up.webSocket) { r.body = (await up.text()).slice(0, 200); continue; }
+    const ws = up.webSocket;
+    ws.accept();
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 4000);
+      ws.addEventListener('message', (e) => {
+        r.msgs.push(String(e.data).slice(0, 300));
+        if (r.msgs.length === 1) ws.send(JSON.stringify({ ver: '2', cmd: 5101, svcid: 'game', cid, sid: (JSON.parse(e.data).bdy || {}).sid, tid: 2, bdy: { recentMessageCount: 3 } }));
+        if (r.msgs.length >= 2) { clearTimeout(t); resolve(); }
+      });
+      ws.addEventListener('close', (e) => { r.closed = { code: e.code, reason: e.reason }; clearTimeout(t); resolve(); });
+      ws.send(JSON.stringify({ ver: '2', cmd: 100, svcid: 'game', cid, tid: 1, bdy: { uid: null, devType: 2001, accTkn: tk.accessToken, auth: 'READ' } }));
+    });
+    try { ws.close(); } catch (e) { /* 무시 */ }
+  }
+  return out;
 }
 
 /* ---------- SOOP (방송 중인지와 이름만) ---------- */
