@@ -9,17 +9,16 @@
   const GAP = 6;
   const isWeb = /^https?:$/.test(location.protocol);
 
-  // 처음 열었을 때 들어 있는 방송
-  const DEFAULTS = [
-    { type: 'chzzkq', id: '운타라', on: true },
-    { type: 'soop', id: 'leesh2148', on: true },
-  ];
-
-  // 처음 열었을 때 즐겨찾기에 들어 있는 방송
-  const DEFAULT_FAVS = [
+  // 처음 들어온 사람은 내 방송·즐겨찾기가 비어 있는 상태로 시작해요.
+  const DEFAULTS = [];
+  const DEFAULT_FAVS = [];
+  // 즐겨찾기 기능이 생기기 전부터 쓰던 브라우저(저장된 화면은 있는데 즐겨찾기 기록이 없는 경우)는
+  // 그때 기본으로 들어 있던 즐겨찾기를 그대로 보여 줘요.
+  const LEGACY_FAVS = [
     { type: 'chzzk', id: 'aedecd121e2cf471fd8510f980cac8b1', name: '운타라' },
     { type: 'soop', id: 'leesh2148', name: '고전파0' },
   ];
+  const hadState = (() => { try { return !!localStorage.getItem(STORE); } catch (e) { return false; } })();
   const MAX_FAVS = 60;
   const PLAT_NAME = { chzzk: '치지직', soop: '아프리카(SOOP)' };
 
@@ -48,6 +47,8 @@
   const canVolume = (type) => type === 'chzzk' || type === 'yt' || type === 'ytc' || type === 'yth';
   const isYT = (type) => type === 'yt' || type === 'ytc' || type === 'yth';
   let prefs = loadPrefs();
+  // 즐겨찾기 기록이 아직 없으면 지금 상태(처음 온 사람은 빈 목록)를 바로 저장해서, 다음에 열어도 똑같이 보이게
+  try { const raw = JSON.parse(localStorage.getItem(PREFS) || '{}'); if (!Array.isArray(raw.favs)) savePrefs(); } catch (e) { savePrefs(); }
 
   function displayName(c) {
     if (c.name) return c.name;
@@ -80,7 +81,7 @@
   }
   // 저장된 즐겨찾기를 믿을 수 있는 모양으로. 처음이면 기본 즐겨찾기.
   function cleanFavs(list) {
-    if (!Array.isArray(list)) return DEFAULT_FAVS.map((f) => ({ ...f }));
+    if (!Array.isArray(list)) return (hadState ? LEGACY_FAVS : DEFAULT_FAVS).map((f) => ({ ...f }));
     const out = [];
     const seen = new Set();
     for (const f of list) {
