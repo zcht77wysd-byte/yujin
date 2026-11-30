@@ -32,6 +32,12 @@ export default {
       if (p === '/api/chzzk-chat-sse') return chzzkChatSSE(url);
       if ((m = p.match(/^\/api\/soop\/([A-Za-z0-9_]{2,40})$/))) return json(await soopLive(m[1].toLowerCase()), 200, 30);
       if (p === '/api/youtube/resolve') return json(await ytResolve(url.searchParams), 200, 60);
+      if ((m = p.match(/^\/api\/vods\/chzzk\/([0-9a-f]{32})$/))) return json(await chzzkVods(m[1]), 200, 120);
+      if ((m = p.match(/^\/api\/vods\/soop\/([A-Za-z0-9_]{2,40})$/))) return json(await soopVods(m[1].toLowerCase()), 200, 120);
+      if ((m = p.match(/^\/api\/chzzk-vod\/(\d{1,12})$/))) return json(await chzzkVod(m[1]), 200, 60);
+      if (p === '/api/youtube/search') return json(await ytSearch(url.searchParams.get('q')), 200, 600);
+      if (p === '/api/youtube/videos') return json(await ytVideos(url.searchParams.get('channel')), 200, 300);
+      if (p === '/api/_probe') return probe(url.searchParams.get('u'));
       return json({ error: 'not_found' }, 404);
     } catch (e) {
       return json({ error: 'upstream', message: String((e && e.message) || e) }, 502);
@@ -248,6 +254,170 @@ export async function soopSearch(q) {
     channels.push({ id, name: String(d.user_nick || id), image: logo, verified: false, followers: Number.isFinite(fans) ? fans : null, live: !!d.broad_no });
   }
   return { channels };
+}
+
+/* ---------- 방송이 꺼져 있을 때 볼 영상: 다시보기 ---------- */
+
+const httpsUrl = (u) => {
+  if (typeof u !== 'string' || !u) return null;
+  if (u.startsWith('//')) u = 'https:' + u;
+  return /^https:\/\//.test(u) ? u : null;
+};
+const unXml = (s) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+
+// 치지직 다시보기 목록 (최신순)
+export async function chzzkVods(id) {
+  const j = await getJson(`https://api.chzzk.naver.com/service/v1/channels/${id}/videos?sortType=LATEST&pagingType=PAGE&page=0&size=12&publishDateAt=&videoType=`);
+  const list = (j && j.content && j.content.data) || [];
+  const videos = [];
+  for (const v of list) {
+    if (!v || v.videoNo == null || v.adult) continue;
+    videos.push({
+      id: String(v.videoNo),
+      title: String(v.videoTitle || ''),
+      thumb: httpsUrl(String(v.thumbnailImageUrl || '').replace('{type}', '480')),
+      duration: Number.isFinite(v.duration) ? v.duration : null,
+      date: v.publishDateAt ? new Date(v.publishDateAt).toISOString() : (v.publishDate || null),
+      replay: v.videoType === 'REPLAY',
+    });
+  }
+  return { videos };
+}
+
+// 치지직 다시보기 하나의 재생 주소. 최근 다시보기는 HLS, 오래된 건 네이버 VOD 플레이어(MPD)에서 꺼냄
+export async function chzzkVod(no) {
+  const j = await getJson(`https://api.chzzk.naver.com/service/v3/videos/${no}`);
+  const c = j && j.content;
+  if (!c) return { error: 'not_found' };
+  if (c.adult) return { error: 'adult' };
+  const info = { title: String(c.videoTitle || ''), duration: Number.isFinite(c.duration) ? c.duration : null };
+  try {
+    const pb = JSON.parse(c.liveRewindPlaybackJson || 'null');
+    const media = (pb && pb.media) || [];
+    const pick = media.find((x) => x.mediaId === 'HLS') || media[0];
+    const src = pick && httpsUrl(pick.path);
+    if (src) return { ...info, kind: 'hls', src };
+  } catch (e) { /* 다음 방법으로 */ }
+  if (!c.videoId || !c.inKey) return { ...info, error: 'no_playback', status: c.vodStatus || null };
+  const r = await fetch(`https://apis.naver.com/neonplayer/vodplay/v1/playback/${encodeURIComponent(c.videoId)}?key=${encodeURIComponent(c.inKey)}&env=real&lc=ko_KR&cpl=ko_KR`, {
+    headers: { 'User-Agent': UA, Accept: 'application/dash+xml,application/xml,*/*', Referer: 'https://chzzk.naver.com/', Origin: 'https://chzzk.naver.com' },
+  });
+  if (!r.ok) return { ...info, error: 'no_playback', status: c.vodStatus || null, http: r.status };
+  const mpd = await r.text();
+  const m3u8 = mpd.match(/https:\/\/[^"'<>\s]+?\.m3u8[^"'<>\s]*/);
+  if (m3u8) return { ...info, kind: 'hls', src: unXml(m3u8[0]) };
+  // MP4 파일 주소: 720p 이하 중 가장 좋은 것(여러 화면을 같이 보니까)
+  const reps = [];
+  const re = /<Representation\b([^>]*)>([\s\S]*?)<\/Representation>/g;
+  let m;
+  while ((m = re.exec(mpd))) {
+    const h = Number((m[1].match(/\bheight="(\d+)"/) || [])[1]) || 0;
+    const base = (m[2].match(/<BaseURL>([^<]+)<\/BaseURL>/) || [])[1];
+    const mime = (m[1].match(/\bmimeType="([^"]+)"/) || [])[1] || '';
+    if (base && h && !/audio/.test(mime)) reps.push({ h, url: unXml(base.trim()) });
+  }
+  reps.sort((a, b) => b.h - a.h);
+  const best = reps.find((x) => x.h <= 720) || reps[reps.length - 1];
+  if (best && httpsUrl(best.url)) return { ...info, kind: 'mp4', src: best.url, height: best.h };
+  return { ...info, error: 'no_playback', status: c.vodStatus || null };
+}
+
+// 아프리카(SOOP) 다시보기 목록 (최신순). 다시보기가 없으면 전체 VOD
+export async function soopVods(id) {
+  const one = async (kind) => {
+    const j = await getJson(`https://chapi.sooplive.com/api/${id}/vods/${kind}?page=1&per_page=12&orderby=reg_date`, { headers: { Referer: `https://www.sooplive.com/station/${id}` } });
+    return (j && Array.isArray(j.data)) ? j.data : [];
+  };
+  let list = await one('review');
+  if (!list.length) list = await one('all');
+  const videos = [];
+  for (const v of list) {
+    if (!v || v.title_no == null) continue;
+    const u = v.ucc || {};
+    const dur = Number(u.total_file_duration);
+    videos.push({
+      id: String(v.title_no),
+      title: String(v.title_name || ''),
+      thumb: httpsUrl(u.thumb || v.thumb || ''),
+      duration: Number.isFinite(dur) && dur > 0 ? Math.round(dur / 1000) : null,
+      date: v.reg_date ? String(v.reg_date) : null,
+      adult: Number(u.grade) >= 19 || v.grade === 19 || false,
+    });
+  }
+  return { videos: videos.filter((v) => !v.adult).map(({ adult, ...v }) => v) };
+}
+
+/* ---------- 유튜브: 이름으로 채널 찾기, 채널의 최신 영상 ---------- */
+
+const ytText = (t) => (t && (t.simpleText || (Array.isArray(t.runs) ? t.runs.map((r) => r.text).join('') : ''))) || '';
+
+function ytInitialData(html) {
+  const m = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/) || html.match(/ytInitialData"\]\s*=\s*(\{[\s\S]*?\});/);
+  if (!m) return null;
+  try { return JSON.parse(m[1]); } catch (e) { return null; }
+}
+
+function walk(o, fn, depth = 0) {
+  if (!o || typeof o !== 'object' || depth > 40) return;
+  if (fn(o) === false) return;
+  for (const k in o) walk(o[k], fn, depth + 1);
+}
+
+export async function ytSearch(q) {
+  q = String(q || '').trim().slice(0, 60);
+  if (!q) return { channels: [] };
+  // sp=EgIQAg== : 채널만
+  const html = await getText(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIQAg%253D%253D&hl=ko&gl=KR`);
+  const data = ytInitialData(html);
+  const channels = [];
+  const seen = new Set();
+  walk(data, (o) => {
+    const r = o.channelRenderer;
+    if (!r || !RE.ytChannel.test(r.channelId || '') || seen.has(r.channelId)) return;
+    seen.add(r.channelId);
+    const thumbs = (r.thumbnail && r.thumbnail.thumbnails) || [];
+    const a = ytText(r.subscriberCountText);
+    const b = ytText(r.videoCountText);
+    channels.push({
+      id: r.channelId,
+      name: ytText(r.title),
+      handle: [a, b].find((x) => x.startsWith('@')) || null,
+      subs: [a, b].find((x) => x && !x.startsWith('@')) || null,
+      thumb: httpsUrl((thumbs[thumbs.length - 1] || {}).url || ''),
+    });
+    return false;
+  });
+  return { channels: channels.slice(0, 8) };
+}
+
+// 채널의 최신 영상 (유튜브 RSS)
+export async function ytVideos(channel) {
+  if (!RE.ytChannel.test(channel || '')) return { error: 'bad_channel', videos: [] };
+  const xml = await getText(`https://www.youtube.com/feeds/videos.xml?channel_id=${channel}`);
+  const videos = [];
+  for (const e of xml.split('<entry>').slice(1)) {
+    const id = (e.match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/) || [])[1];
+    if (!id) continue;
+    videos.push({
+      id,
+      title: unXml((e.match(/<title>([^<]*)<\/title>/) || [])[1] || ''),
+      date: (e.match(/<published>([^<]+)<\/published>/) || [])[1] || null,
+      thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+    });
+    if (videos.length >= 12) break;
+  }
+  return { videos };
+}
+
+// 임시: 상류 응답 모양 확인용 (정해진 주소만)
+async function probe(u) {
+  let target;
+  try { target = new URL(u); } catch (e) { return json({ error: 'bad_url' }, 400); }
+  const ok = ['api.chzzk.naver.com', 'apis.naver.com', 'chapi.sooplive.com', 'chapi.sooplive.co.kr', 'www.youtube.com'];
+  if (target.protocol !== 'https:' || !ok.includes(target.hostname)) return json({ error: 'host' }, 400);
+  const r = await fetch(target, { headers: { 'User-Agent': UA, Accept: '*/*', Referer: 'https://chzzk.naver.com/', Cookie: 'SOCS=CAI; CONSENT=YES+1' } });
+  const text = await r.text();
+  return new Response(`status ${r.status}\ncontent-type ${r.headers.get('content-type')}\nlength ${text.length}\n\n${text.slice(0, 30000)}`, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
 /* ---------- 유튜브: @핸들 → 채널 ID, 채널 → 지금 라이브 영상 ID ---------- */
