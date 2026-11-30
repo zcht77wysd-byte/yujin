@@ -1,5 +1,7 @@
 # 나만의 멀티뷰
 
+지금 주소: https://multiview.jnnh2bnhd7.workers.dev
+
 치지직, SOOP, 유튜브, 트위치, 킥 방송을 한 화면에서 같이 보는 사이트입니다. 노트북 화면 기준으로 만들었어요.
 
 처음 열면 **운타라(치지직)**와 **leesh2148(SOOP)**가 들어 있어요. 운타라는 서버가 치지직에서 이름으로 찾아 채널을 정합니다.
@@ -27,7 +29,7 @@ npx wrangler login     # 브라우저가 열리면 Cloudflare에 로그인
 npm run deploy
 ```
 
-끝나면 `https://yujin.<내계정>.workers.dev` 같은 주소가 나옵니다. 이후 수정하면 `npm run deploy`만 다시 하면 돼요.
+끝나면 `https://multiview.<내계정>.workers.dev` 같은 주소가 나옵니다. 이후 수정하면 `npm run deploy`만 다시 하면 돼요.
 
 ## 기능
 
