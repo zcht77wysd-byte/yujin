@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>ws diag</title></head>
+<body style="font:14px monospace;background:#fff;color:#000">
+<pre id="o"></pre>
+<script>
+{
+  const o = document.getElementById('o');
+  const t0 = Date.now();
+  const log = (s) => { o.textContent += ((Date.now() - t0) / 1000).toFixed(1) + 's ' + s + '\n'; };
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  function test(name, url, first) {
+    let ws;
+    try { ws = new WebSocket(url); } catch (e) { log(name + ' THROW ' + e); return; }
+    ws.onopen = () => { log(name + ' open'); if (first) ws.send(first); };
+    ws.onmessage = (e) => log(name + ' msg ' + String(e.data).slice(0, 120));
+    ws.onerror = () => log(name + ' error');
+    ws.onclose = (e) => log(name + ' close code=' + e.code + ' reason=' + e.reason);
+    setTimeout(() => { try { ws.close(); } catch (e) {} }, 9000);
+  }
+  test('echo', proto + '://' + location.host + '/api/_ws-echo', 'hello');
+  fetch('/api/chzzk/4c5d4fc2486df4c3af886c514e73a0ec/chat-token').then(r => r.json()).then(d => {
+    log('token ' + (d.chatChannelId || JSON.stringify(d)));
+    const cid = d.chatChannelId;
+    const n = (Math.abs([...cid].reduce((a, c) => a + c.charCodeAt(0), 0)) % 9) + 1;
+    const hello = JSON.stringify({ ver: '2', cmd: 100, svcid: 'game', cid, tid: 1, bdy: { uid: null, devType: 2001, accTkn: d.accessToken, auth: 'READ' } });
+    test('direct', 'wss://kr-ss' + n + '.chat.naver.com/chat', hello);
+    test('proxy', proto + '://' + location.host + '/api/chzzk-chat?cid=' + encodeURIComponent(cid), hello);
+  }).catch(e => log('token fail ' + e));
+}
+</script>
+</body></html>

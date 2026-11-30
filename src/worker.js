@@ -29,6 +29,12 @@ export default {
       if (p === '/api/chzzk-search') return json(await chzzkSearch(url.searchParams.get('q')), 200, 60);
       if (p === '/api/chzzk-lives') return json(await chzzkLives(), 200, 60);
       if (p === '/api/chzzk-chat') return chzzkChatRelay(req, url);
+      if (p === '/api/_ws-echo') {
+        const pair = new WebSocketPair();
+        pair[1].accept();
+        pair[1].addEventListener('message', (e) => pair[1].send('echo:' + e.data));
+        return new Response(null, { status: 101, webSocket: pair[0] });
+      }
       if ((m = p.match(/^\/api\/soop\/([A-Za-z0-9_]{2,40})$/))) return json(await soopLive(m[1].toLowerCase()), 200, 30);
       if (p === '/api/youtube/resolve') return json(await ytResolve(url.searchParams), 200, 60);
       return json({ error: 'not_found' }, 404);
