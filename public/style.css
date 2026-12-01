@@ -113,6 +113,17 @@ body[data-view="watch"] #watch { display: grid; }
 .addbox .primary { height: 46px; padding: 0 22px; }
 .popular { height: auto; margin-top: 8px; padding: 4px 2px; background: transparent; color: var(--brand-ink); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .popular:hover { color: var(--ink); }
+/* 홈: 추가 버튼 아래 줄 오른쪽 끝 — 내 방송·즐겨찾기 방송 상태 새로고침 */
+#liveRefresh {
+  position: absolute; right: 0; top: 52px; z-index: 1;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 11px; border-radius: 7px;
+  background: transparent; border: 1px solid var(--line); color: var(--brand-ink); font-size: 13px;
+}
+#liveRefresh:hover:not(:disabled) { color: var(--ink); background: var(--panel); border-color: var(--brand); }
+#liveRefresh:disabled { opacity: 1; cursor: progress; }
+#liveRefresh svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#liveRefresh.busy svg { animation: spin .8s linear infinite; }
 .results { margin-top: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 6px; max-height: 360px; overflow: auto; }
 .results[hidden] { display: none; }
 .results .msg { padding: 10px; color: var(--mute); }

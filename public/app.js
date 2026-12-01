@@ -383,13 +383,16 @@
 
   // 치지직·SOOP 방송 중인지 확인(1분 안에 본 건 다시 묻지 않음). 홈 카드와 즐겨찾기 목록이 같이 씀.
   const checking = new Set();
-  async function checkLive(list) {
+  async function checkLive(list, force = false) {
     const now = Date.now();
+    const seen = new Set();
     const todo = list.filter((c) => {
       if (c.type !== 'chzzk' && c.type !== 'soop') return false;
       const k = keyOf(c);
+      if (seen.has(k)) return false;
+      seen.add(k);
       const info = liveInfo.get(k);
-      return !checking.has(k) && !(info && now - info.at < 60000);
+      return !checking.has(k) && (force || !(info && now - info.at < 60000));
     });
     const names = {};
     for (const c of todo) checking.add(keyOf(c));
@@ -435,6 +438,36 @@
     if (!applyNames(names) && S.view === 'home') $('#cards').replaceChildren(...S.channels.map(cardEl));
     if (!$('#favPop').hidden) renderFavs();
   }
+  // 홈의 '방송 상태 새로고침' 버튼: 1분 기다리지 않고 내 방송·즐겨찾기를 바로 다시 확인
+  async function refreshLiveNow() {
+    const btn = $('#liveRefresh');
+    if (btn.disabled) return;
+    const list = [...S.channels, ...prefs.favs];
+    const keys = [...new Set(list.filter((c) => c.type === 'chzzk' || c.type === 'soop').map(keyOf))];
+    if (!keys.length) { toast('확인할 치지직·아프리카 방송이 없어요'); return; }
+    const label = $('span', btn);
+    btn.disabled = true;
+    btn.classList.add('busy');
+    label.textContent = '확인하는 중…';
+    try {
+      const { names } = await checkLive(list, true);
+      while (keys.some((k) => checking.has(k))) await new Promise((r) => setTimeout(r, 150)); // 자동 확인이 이미 돌던 것도 끝날 때까지
+      if (!applyNames(names) && S.view === 'home') $('#cards').replaceChildren(...S.channels.map(cardEl));
+      if (!$('#favPop').hidden) renderFavs();
+      const infos = keys.map((k) => liveInfo.get(k) || {});
+      const on = infos.filter((i) => i.live === true).length;
+      const off = infos.filter((i) => i.live === false).length;
+      const unknown = keys.length - on - off;
+      toast(`방송 중 ${on}개 · 꺼짐 ${off}개${unknown ? ` · 확인 못 함 ${unknown}개` : ''}`);
+      btn.title = `마지막 확인 ${new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} · 내 방송과 즐겨찾기한 방송이 지금 켜져 있는지 다시 확인해요`;
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('busy');
+      label.textContent = '방송 상태 새로고침';
+    }
+  }
+  $('#liveRefresh').addEventListener('click', refreshLiveNow);
+
   setInterval(() => {
     if (document.hidden) return;
     if (S.view === 'home') refreshLive();
