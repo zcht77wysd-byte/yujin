@@ -1,6 +1,6 @@
 /*
  * 나만의 통역 — 서버
- * - 화면 파일(public/)을 그대로 보내고
+ * - 화면 파일은 저장소의 public/talk/ 에 있어요(멀티뷰 사이트의 /talk/ 주소로 나가요)
  * - /api/translate : 무료 서버 번역(Cloudflare Workers AI의 m2m100). 크롬 PC처럼 브라우저 안에서
  *   번역이 되면 이 서버는 안 쓰고, 휴대폰 등에서만 써요.
  * - 음성은 서버를 거치지 않아요(무료 모드: 브라우저 음성인식, 고속 모드: 브라우저 → Soniox 직접).
@@ -9,12 +9,19 @@
 const LANGS = new Set(['ko', 'zh', 'en']);
 const MAX_TEXT = 600;
 
+// 통역 앱의 서버 기능. sub는 '/api/' 뒤의 이름이에요(translate, health).
+// 멀티뷰 서버(src/worker.js)가 /talk/api/… 로 들어온 요청을 여기로 넘겨요.
+export function talkApi(req, env, sub) {
+  if (sub === 'translate') return translateRoute(req, env);
+  if (sub === 'health') return json({ ok: true, ai: !!env.AI });
+  return json({ error: 'not_found' }, 404);
+}
+
+// 통역 앱만 따로 올릴 때(talk/wrangler.jsonc)
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (url.pathname === '/api/translate') return translateRoute(req, env);
-    if (url.pathname === '/api/health') return json({ ok: true, ai: !!env.AI });
-    if (url.pathname.startsWith('/api/')) return json({ error: 'not_found' }, 404);
+    if (url.pathname.startsWith('/api/')) return talkApi(req, env, url.pathname.slice(5));
     return env.ASSETS.fetch(req);
   },
 };

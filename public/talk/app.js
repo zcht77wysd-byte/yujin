@@ -101,7 +101,7 @@
       }));
       if (remote.length) {
         try {
-          const r = await fetch('/api/translate', {
+          const r = await fetch('api/translate', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ text, from: src, to: remote }),

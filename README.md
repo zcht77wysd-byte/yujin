@@ -4,6 +4,8 @@
 
 치지직, SOOP, 유튜브, 트위치, 킥 방송을 한 화면에서 같이 보는 사이트입니다. 노트북 화면 기준으로 만들었어요.
 
+같은 주소의 **/talk/** 에는 실시간 통역 앱 “나만의 통역”이 있어요: https://multiview.my-multiview.workers.dev/talk/ (설명: [talk/README.md](talk/README.md))
+
 처음 들어온 사람은 내 방송과 즐겨찾기가 비어 있는 상태로 시작해요. 채널 이름 검색, 방송 주소 붙여넣기, “지금 방송 중인 인기 채널 보기”로 방송을 넣으면 그 브라우저에 저장돼요. 주소만 알려 주면 누구나 같은 사이트를 자기 목록으로 쓸 수 있어요. 회원가입하고 로그인하면 목록이 계정에 저장돼서 다른 컴퓨터에서도 그대로 보여요.
 
 ## 바로 써 보기 (내 노트북에서)
@@ -83,6 +85,7 @@ public/vendor/      hls.js 1.7.4 (치지직 재생용)
 src/worker.js       서버: /api/chzzk, /api/chzzk-search, /api/chzzk-lives, /api/chzzk-chat-sse, /api/soop, /api/youtube/resolve
 src/auth.js         계정: /api/auth/(signup·login·logout·profile·password·delete·me), /api/me/data
 test/               npm test 로 도는 테스트 (계정 테스트는 Node 내장 SQLite로 D1을 흉내 냄)
+public/talk/, talk/  나만의 통역 앱 (/talk/ 주소, 무료 번역은 Workers AI)
 ```
 
 ## 테스트

@@ -2,6 +2,8 @@
 
 말하는 즉시 자막으로 번역해 주는 실시간 통역 웹앱이에요. 휴대폰·PC 브라우저에서 바로 열고, 휴대폰 홈 화면에 추가하면 앱처럼 쓸 수 있어요.
 
+주소: **https://multiview.my-multiview.workers.dev/talk/** (멀티뷰 사이트와 같이 올라가요)
+
 | 말하는 언어 | 자막 | 소리로 읽기 |
 |---|---|---|
 | 한국어 | 영어 · 중국어 | 중국어 |
@@ -33,9 +35,11 @@ Soniox 키는 그 기기의 브라우저에만 저장되고 이 사이트 서버
 ## 파일
 
 ```
-public/        화면 (index.html, app.js, style.css, 아이콘, manifest)
-src/worker.js  서버: 화면 파일 + /api/translate (Workers AI m2m100, 한국어·중국어·영어)
-test/          npm test
+public/talk/        화면 (index.html, app.js, style.css, 아이콘, manifest) — 주소는 모두 상대 경로
+talk/src/worker.js  서버: /talk/api/translate (Workers AI m2m100, 한국어·중국어·영어)
+src/worker.js       멀티뷰 서버가 /talk/api/… 요청을 통역 서버로 넘겨요
+talk/test/          cd talk && npm test
+talk/wrangler.jsonc 나중에 따로 주소(talk.…workers.dev)로 올릴 때 쓰는 설정
 ```
 
 음성은 서버를 거치지 않아요. 무료 모드는 브라우저가, 고속 모드는 브라우저가 Soniox에 바로 보내요.
