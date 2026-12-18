@@ -50,18 +50,37 @@ async function translateRoute(req, env) {
   const out = {};
   try {
     await Promise.all(to.map(async (t) => {
-      const r = await env.AI.run('@cf/meta/m2m100-1.2b', { text, source_lang: from, target_lang: t });
-      out[t] = cleanOut(r && (r.translated_text ?? (r.result && r.result.translated_text)));
+      out[t] = await m2m(env, text, from, t);
     }));
   } catch (e) {
     const msg = String(e && e.message || e);
     console.log('translate error', msg);
     // 하루 무료 한도를 넘으면 Workers AI가 막아요
-    if (/4006|limit|quota|neuron/i.test(msg)) return json({ error: 'quota' }, 429);
+    if (isQuota(e)) return json({ error: 'quota' }, 429);
     return json({ error: 'ai_failed' }, 502);
   }
   return json({ ok: true, out });
 }
+
+// Cloudflare 안내에는 언어를 'ko' 같은 코드로도, 'korean' 같은 이름으로도 적어 놓아서
+// 코드로 먼저 해 보고, 안 되면(오류·빈 결과) 이름으로 한 번 더 해요. 한도 초과는 바로 넘겨요.
+const LANG_NAME = { ko: 'korean', zh: 'chinese', en: 'english' };
+const MODEL = '@cf/meta/m2m100-1.2b';
+async function m2m(env, text, from, to) {
+  let first;
+  try {
+    const r = cleanOut(pick(await env.AI.run(MODEL, { text, source_lang: from, target_lang: to })));
+    if (r) return r;
+  } catch (e) {
+    if (isQuota(e)) throw e;
+    first = e;
+  }
+  const r = cleanOut(pick(await env.AI.run(MODEL, { text, source_lang: LANG_NAME[from], target_lang: LANG_NAME[to] })));
+  if (!r && first) throw first;
+  return r;
+}
+const pick = (r) => r && (r.translated_text ?? (r.result && r.result.translated_text));
+const isQuota = (e) => /4006|limit|quota|neuron/i.test(String(e && e.message || e));
 
 function cleanOut(s) {
   return String(s || '').replace(/\s+/g, ' ').trim();

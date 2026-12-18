@@ -47,3 +47,21 @@ test('화면 파일은 ASSETS로', async () => {
   const r = await worker.fetch(new Request('https://talk.test/'), env());
   assert.equal(await r.text(), 'page');
 });
+
+test('코드로 안 되면 언어 이름으로 다시', async () => {
+  const seen = [];
+  const env = {
+    AI: { run: async (m, i) => { seen.push(i.target_lang); if (i.target_lang === 'en') throw new Error('bad lang'); return { translated_text: 'Hello' }; } },
+  };
+  const r = await worker.fetch(new Request('https://t.dev/api/translate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '안녕', from: 'ko', to: ['en'] }) }), env);
+  assert.deepEqual(await r.json(), { ok: true, out: { en: 'Hello' } });
+  assert.deepEqual(seen, ['en', 'english']);
+});
+
+test('한도 초과는 다시 하지 않고 quota', async () => {
+  let n = 0;
+  const env = { AI: { run: async () => { n++; throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); } } };
+  const r = await worker.fetch(new Request('https://t.dev/api/translate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '안녕', from: 'ko', to: ['en'] }) }), env);
+  assert.equal(r.status, 429);
+  assert.equal(n, 1);
+});
