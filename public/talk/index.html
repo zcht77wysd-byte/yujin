@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>나만의 통역</title>
-<meta name="description" content="말하는 즉시 자막으로 번역해 주는 실시간 통역: 한국어 → 영어·중국어, 중국어 → 영어·한국어">
+<meta name="description" content="말하는 즉시 자막과 소리로 옮겨 주는 동시통역: 한국어 → 영어·중국어, 중국어 → 영어·한국어, 한국어·중국어 자동 구분">
 <meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -31,6 +31,7 @@
   <div class="dir" role="radiogroup" aria-label="통역 방향">
     <button type="button" role="radio" data-src="ko" aria-checked="true"><b>한국어로 말하기</b><span>→ 영어 · 중국어</span></button>
     <button type="button" role="radio" data-src="zh" aria-checked="false"><b>중국어로 말하기</b><span>→ 영어 · 한국어</span></button>
+    <button type="button" role="radio" data-src="auto" aria-checked="false"><b>자동 구분</b><span>한국어 ↔ 중국어</span></button>
   </div>
   <button type="button" id="voiceBtn" class="chip" aria-pressed="true">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
@@ -40,7 +41,7 @@
 
 <main id="feed">
   <div id="hint" class="hint">
-    <p><b>아래 마이크를 누르고 말하세요.</b><br>말하는 동안 바로 자막이 나오고, 문장이 끝나면 번역을 소리로 읽어 줘요.</p>
+    <p><b>아래 마이크를 누르고 말하세요.</b><br>말하는 동안 바로 자막이 나오고, 번역을 구절마다 바로 소리로 읽어 줘요(동시통역).</p>
   </div>
   <ol id="history" aria-label="지난 통역" aria-live="polite"></ol>
   <div id="live" class="seg live" hidden aria-hidden="true">
@@ -83,7 +84,7 @@
 
     <fieldset>
       <legend>자막</legend>
-      <div class="seg3" role="radiogroup" aria-label="글자 크기">
+      <div class="seg3" id="sizeSeg" role="radiogroup" aria-label="글자 크기">
         <button type="button" role="radio" data-size="s">작게</button>
         <button type="button" role="radio" data-size="m">보통</button>
         <button type="button" role="radio" data-size="l">크게</button>
@@ -94,9 +95,14 @@
 
     <fieldset>
       <legend>음성으로 읽기</legend>
+      <div class="seg3 two" id="simulSeg" role="radiogroup" aria-label="읽는 때">
+        <button type="button" role="radio" data-simul="1">말하는 도중에 (동시통역)</button>
+        <button type="button" role="radio" data-simul="0">문장이 끝나면</button>
+      </div>
       <label class="range" for="rate">읽는 빠르기 <output id="rateOut">1.0배</output></label>
       <input id="rate" type="range" min="0.7" max="1.6" step="0.1">
-      <label class="check"><input type="checkbox" id="pauseOn"> 읽는 동안 잠깐 듣기 멈추기<small>스피커로 들을 때 켜 두세요. 읽어 주는 소리를 다시 알아듣지 않게 해요. 이어폰이면 꺼도 돼요.</small></label>
+      <small class="hint2">말이 빨라서 읽기가 밀리면 저절로 조금 빠르게 읽어 따라잡아요.</small>
+      <label class="check"><input type="checkbox" id="pauseOn"> 스피커로 듣는 중 (읽어 주는 소리 다시 안 듣기)<small id="pauseNote"></small></label>
     </fieldset>
 
     <p class="foot-note" id="engineInfo"></p>

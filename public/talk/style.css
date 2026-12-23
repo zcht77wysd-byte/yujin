@@ -55,10 +55,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 /* 방향 · 음성 */
 .controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
-.dir { flex: 1 1 320px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
-.dir button { display: grid; gap: 1px; padding: 8px 10px; border-radius: 9px; text-align: left; color: var(--mute); }
-.dir button b { font-size: 15px; color: var(--ink); }
-.dir button span { font-size: 12px; }
+.dir { flex: 1 1 420px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+.dir button { display: grid; align-content: center; gap: 1px; padding: 8px 10px; border-radius: 9px; text-align: left; color: var(--mute); }
+.dir button b { font-size: 15px; color: var(--ink); white-space: nowrap; }
+.dir button span { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dir button.off b { color: var(--mute); }
+@media (max-width: 440px) {
+  .dir button { padding: 7px 7px; }
+  .dir button b { font-size: 13px; }
+  .dir button span { font-size: 11px; }
+}
 .dir button[aria-checked="true"] { background: var(--brand); color: #f1e4f5; }
 .dir button[aria-checked="true"] b { color: #fff; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; min-height: 44px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--mute); font-size: 14px; }
@@ -75,6 +81,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .seg { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .seg p { margin: 0; overflow-wrap: anywhere; }
 .orig { color: var(--mute); font-size: 15px; margin-bottom: 4px !important; }
+/* 자동 구분: 어느 언어로 말했는지 */
+.orig[data-from]::before { content: attr(data-from); display: inline-block; min-width: 22px; margin-right: 6px; padding: 0 5px; border-radius: 5px; font-size: 11px; font-weight: 700; line-height: 1.6; text-align: center; vertical-align: 1px; background: var(--panel-2); color: var(--brand-ink); border: 1px solid var(--line); }
+.seg[data-src="zh"] .orig[data-from]::before { background: var(--brand-ink); color: #1a0f1e; border-color: var(--brand-ink); }
 .tr { display: flex; align-items: baseline; gap: 10px; font-size: var(--fs); line-height: 1.32; font-weight: 600; }
 .tr + .tr { margin-top: 6px !important; }
 .tr .tag { flex: none; min-width: 28px; padding: 1px 6px; border-radius: 6px; font-size: 12px; font-weight: 700; line-height: 1.5; text-align: center; background: var(--panel-2); color: var(--mute); transform: translateY(-.25em); }
@@ -138,6 +147,8 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 700; colo
 .seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
 .seg3 button { padding: 8px; border-radius: 7px; color: var(--mute); }
 .seg3 button[aria-checked="true"] { background: var(--brand); color: #fff; font-weight: 600; }
+.seg3.two { grid-template-columns: 1fr 1fr; }
+.hint2 { display: block; margin: -2px 0 6px; color: var(--mute); font-size: 12.5px; }
 .check { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: start; padding: 6px 0; cursor: pointer; }
 .check input { margin-top: 4px; accent-color: var(--brand-hi); width: 18px; height: 18px; }
 .check small { grid-column: 2; }
