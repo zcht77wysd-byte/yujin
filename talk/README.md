@@ -2,7 +2,7 @@
 
 말하는 즉시 자막으로 번역하고, 구절마다 바로 소리로 읽어 주는 동시통역 웹앱이에요. 휴대폰·PC 브라우저에서 바로 열고, 휴대폰 홈 화면에 추가하면 앱처럼 쓸 수 있어요.
 
-주소: **https://multiview.my-multiview.workers.dev/talk/** (멀티뷰 사이트와 같이 올라가요)
+주소: **https://dongsitongyeok.premiumjin56.workers.dev** (Cloudflare Worker `dongsitongyeok`, 루트 폴더 `talk`)
 
 | 말하는 언어 | 자막 | 소리로 읽기 |
 |---|---|---|
@@ -44,11 +44,12 @@ Soniox 키는 그 기기의 브라우저에만 저장되고 이 사이트 서버
 ## 파일
 
 ```
-public/talk/        화면 (index.html, app.js, style.css, 아이콘, manifest) — 주소는 모두 상대 경로
-talk/src/worker.js  서버: /talk/api/translate (Workers AI m2m100, 한국어·중국어·영어)
-src/worker.js       멀티뷰 서버가 /talk/api/… 요청을 통역 서버로 넘겨요
+talk/public/        화면 (index.html, app.js, style.css, 아이콘, manifest) — 주소는 모두 상대 경로
+talk/src/worker.js  서버: /api/translate (Workers AI m2m100, 한국어·중국어·영어), /api/health
+talk/wrangler.jsonc Cloudflare Worker 설정(이름 dongsitongyeok, 화면 public/, Workers AI)
 talk/test/          cd talk && npm test
-talk/wrangler.jsonc 나중에 따로 주소(talk.…workers.dev)로 올릴 때 쓰는 설정
 ```
+
+Cloudflare에서 GitHub 저장소 yujin을 연결할 때 **Root directory를 talk**로 둬요(맨 위 폴더는 멀티뷰 사이트 설정이에요).
 
 음성은 서버를 거치지 않아요. 무료 모드는 브라우저가, 고속 모드는 브라우저가 Soniox에 바로 보내요.
