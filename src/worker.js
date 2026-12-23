@@ -7,7 +7,6 @@
  */
 
 import { handleAuth } from './auth.js';
-import { talkApi } from '../talk/src/worker.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
 
@@ -19,12 +18,14 @@ const RE = {
   ytHandle: /^[\p{L}\p{N}._-]{1,100}$/u,
 };
 
+const TALK_URL = 'https://dongsitongyeok.premiumjin56.workers.dev';
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const p = url.pathname;
-    // 나만의 통역(/talk/) 앱의 무료 번역 서버 (talk/src/worker.js)
-    if (p.startsWith('/talk/api/')) return talkApi(req, env, p.slice(10));
+    // 나만의 통역은 자기 주소로 옮겼어요: 예전 주소(/talk/…)로 오면 새 주소로 보내요
+    if (p === '/talk' || p.startsWith('/talk/')) return Response.redirect(TALK_URL + (p.slice(5) || '/') + url.search, 302);
     if (!p.startsWith('/api/')) return env.ASSETS.fetch(req);
     // 회원가입·로그인과 계정에 저장한 데이터 (src/auth.js)
     if (p.startsWith('/api/auth/') || p.startsWith('/api/me/')) return handleAuth(req, env, url);

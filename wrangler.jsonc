@@ -11,7 +11,5 @@
   // 계정 저장소(D1). 처음 배포할 때 Cloudflare가 "multiview-accounts" 데이터베이스를 저절로 만들어 연결해요.
   "d1_databases": [
     { "binding": "DB", "database_name": "multiview-accounts" }
-  ],
-  // 나만의 통역(/talk/)의 무료 서버 번역에 쓰는 Cloudflare Workers AI (하루 무료 한도 안에서)
-  "ai": { "binding": "AI" }
+  ]
 }
