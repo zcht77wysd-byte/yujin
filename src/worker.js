@@ -18,7 +18,7 @@ const RE = {
   ytHandle: /^[\p{L}\p{N}._-]{1,100}$/u,
 };
 
-const TALK_URL = 'https://dongsitongyeok.premiumjin56.workers.dev';
+const TALK_URL = 'https://dongsitongyeok.pages.dev';
 
 export default {
   async fetch(req, env) {
